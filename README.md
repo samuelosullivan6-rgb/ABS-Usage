@@ -1,5 +1,13 @@
 # ABS challenge judgment
 
+**In short:** I rebuilt every challenge from MLB's first season of the Automated Ball-Strike (ABS) challenge system (10,557 in the regular season, matching Baseball Savant) from public game feeds. Then I asked two questions. When is a challenge token worth spending? Can a hitter's eye for the zone be measured from the pitches he takes and challenges? The short answers: hitters leave about 40 runs per team-season unchallenged and skip the high strike most of all. A token is worth less than Savant's flat 0.20 runs all game, so the right rule spends it earlier. In October the same hitters got sharply more selective. Willingness to challenge is a stable per-hitter trait, but accuracy is not yet measurable for one hitter in one season, and the work says so.
+
+- **Club brief** (one page for coaches and front offices): [report/club_brief_2026_standalone.html](https://samuelosullivan6-rgb.github.io/ABS-Usage/report/club_brief_2026_standalone.html)
+- **Regular season vs. postseason:** [below](#postseason-hitters-got-selective)
+- **Full results, method and modeling choices:** links in the next paragraph
+
+![Token value by half-inning](docs/figures/token_value.png)
+
 Public data from the 2026 MLB Automated Ball-Strike challenge system, used two ways: to price a challenge token by game state, and to measure a hitter's eyes from his challenge decisions on takes, where no swing is involved. Full tables: [docs/results_2026.md](docs/results_2026.md). Method: [docs/research_design.md](docs/research_design.md). Modeling choices: [docs/decisions.md](docs/decisions.md). The review that corrected the first version: [docs/review_2026-10-23.md](docs/review_2026-10-23.md).
 
 ## Data
@@ -37,6 +45,12 @@ The first version's flat-prior belief ignored the umpire's accuracy, priced the 
 ## The eyes-versus-approach test
 
 Among hitters with similar chase rates, does poor challenge judgment predict costlier chases, worse two-strike contact, or weaker year-over-year improvement? With judgment as a pooled covariate and chase-rate quintile, criterion, bat speed and side controlled, on 221 regulars with 8+ challenges: judgment predicts the chase rate itself (correlation −0.18; −0.30 among 104 hitters with 15+ challenges) and the 2025-to-2026 change holding the 2025 rate (about one percentage point less chasing per SD, p = 0.007; not significant at 15+ and 20+). It predicts nothing else: run value per chase, whiff rate, xwOBA on chase contact, two-strike contact and strikeout rate are null at every threshold. The positive result is one of 27 tests and shares a season with the judgment measurement; the pre-registered version is 2026 judgment against 2027 chase change.
+
+## Postseason: hitters got selective
+
+Through World Series Game 2 (37 games), compared with the same clubs' regular seasons (`scripts/12_postseason_comparison.py` to `14_postseason_figures.py`). Weighted by their October challenges, the postseason clubs' hitters were overturned 47% of the time in the regular season and 63% in October, a 16-point gain within the same teams on 64 challenges, about two and a half standard errors. Catchers stayed at 58%. Hitters challenged slightly less often (0.86 per team-game against 0.98). The change was selection: the median challenged pitch moved from 0.06 inches inside the box to 0.89 inches outside it. The high-strike gap did not close.
+
+![Regular season against postseason](docs/figures/post_regular_vs_postseason_table.png)
 
 ## Club brief
 

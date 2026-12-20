@@ -68,6 +68,14 @@ scripts/11_club_brief.py
 
 Setup: `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/python -m pytest -q`. Raw data is gitignored; processed tables land in `data/processed/`.
 
+Postseason: add `--postseason` (and `--end YYYY-MM-DD` to stop at a date) to `01_pull_statsapi.py`, `02_pull_statcast.py` and `04_build_pitch_table.py`; outputs carry `_post`. Then run `12_postseason_comparison.py` through `14_postseason_figures.py`.
+
+## Reusing it
+
+- **A new season.** Every step takes the season as an argument, so 2027 is the same five commands with `--season 2027` and `scripts/run_pipeline.sh 2027`. `07_eyes_vs_approach.py` uses the prior season automatically, which turns the 2026 judgment score into the pre-registered test against 2027 chase change.
+- **A partial season.** The pipeline runs on whatever games the feeds hold, so the brief can be rebuilt mid-season. A hitter is scored once he has 60 decisions (takes with a token in hand).
+- **One club.** The brief's challenge cards already have a team selector. The league facts in "What a club can act on now" come from `first_actions` in `scripts/11_club_brief.py`; restricting its input to one team's games gives that club's version.
+
 ## Limits
 
 - One season. Year-over-year stability of the judgment score waits for 2027.

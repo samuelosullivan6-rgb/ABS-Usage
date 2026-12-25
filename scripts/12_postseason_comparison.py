@@ -11,7 +11,9 @@ Outputs (data/processed/, all with the _post suffix; regular-season tables are r
   team_rates_post.csv                 share of hitters' misses challenged, by team, both seasons
   direction_post.csv                  challenge rate on misses by direction and distance band, both seasons
   world_series_post.csv               World Series challenges by game, club and initiator
-  same_clubs_post.csv                 overturn rates against the same clubs' regular seasons, by initiator
+  same_players_post.csv               the same against each hitter's and catcher's own regular season
+  same_clubs_post.csv                 overturn rates against the same clubs' regular seasons, by initiator, with a
+                                      season-trend check and the clubs' challenges per game
 """
 from __future__ import annotations
 
@@ -85,21 +87,88 @@ def summarize(pt: pd.DataFrame, season: str, n_games: int) -> list[dict]:
     return rows
 
 
+def month_index(d: pd.Series) -> np.ndarray:
+    """Months since July 1, as a decimal."""
+    t = pd.to_datetime(d)
+    return ((t - pd.Timestamp(t.dt.year.iloc[0], 7, 1)).dt.days / 30.44).to_numpy()
+
+
+def logit_trend(y: np.ndarray, t: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Weighted logit of y on (1, t): coefficients and a covariance that allows for the weights."""
+    X, beta = np.column_stack([np.ones_like(t), t]), np.zeros(2)
+    for _ in range(50):
+        mu = 1 / (1 + np.exp(-X @ beta))
+        step = np.linalg.solve((X * (w * mu * (1 - mu))[:, None]).T @ X, X.T @ (w * (y - mu)))
+        beta += step
+        if np.abs(step).max() < 1e-10:
+            break
+    mu = 1 / (1 + np.exp(-X @ beta))
+    bread = np.linalg.inv((X * (w * mu * (1 - mu))[:, None]).T @ X)
+    meat = (X * (w ** 2 * (y - mu) ** 2)[:, None]).T @ X
+    return beta, bread @ meat @ bread
+
+
 def same_clubs() -> pd.DataFrame:
-    """Postseason overturn rate by initiator against the same clubs' regular-season rate,
-    each club weighted by its postseason challenges. SE is the postseason binomial one."""
+    """Postseason win rate by initiator against the same clubs' regular-season rate, each club
+    weighted by its postseason challenges. se carries the binomial noise of both sides.
+    trend_* is a sensitivity check: the clubs' win rate run forward along its in-season trend to
+    the postseason dates, with challenges weighted like the baseline; trend_pooled_* uses the
+    clubs' unweighted slope, which is less noisy, from the same baseline. challenges_* are per team-game, the regular rate weighted by each
+    club's postseason games."""
     reg, post = (pd.read_parquet(PROCESSED / f"challenges_{x}.parquet") for x in ("mlb_2026", "mlb_2026_post"))
+    gr, gp = (pd.read_csv(PROCESSED / f"game_summaries_{x}.csv") for x in ("mlb_2026", "mlb_2026_post"))
+    n_reg, n_post = (pd.concat([g.home_id, g.away_id]).value_counts() for g in (gr, gp))
     rows = []
     for role in ("batter", "catcher"):
         r, p = reg[reg.initiator_role == role], post[post.initiator_role == role]
         w = p.groupby("challenge_team_id").size()
-        base = r.groupby("challenge_team_id").is_overturned.mean().reindex(w.index)
-        rate = p.is_overturned.mean()
-        rows.append({"initiator": role, "n_post": len(p), "regular_same_clubs": (base * w).sum() / w.sum(),
-                     "postseason": rate, "gain": rate - (base * w).sum() / w.sum(), "se": se_p(rate, len(p))})
-    out = pd.DataFrame(rows)
-    out["z"] = out.gain / out.se
-    return out
+        g = r[r.challenge_team_id.isin(w.index)].groupby("challenge_team_id").is_overturned.agg(["mean", "size"]).reindex(w.index)
+        base, rate, n = (g["mean"] * w).sum() / w.sum(), p.is_overturned.mean(), len(p)
+        v_base = (w ** 2 * g["mean"] * (1 - g["mean"]) / g["size"]).sum() / w.sum() ** 2
+        se = np.sqrt(se_p(rate, n) ** 2 + v_base)
+        x = r[r.challenge_team_id.isin(w.index)]
+        beta, cov = logit_trend(x.is_overturned.to_numpy(float), month_index(x.game_date),
+                                (x.challenge_team_id.map(w) / x.challenge_team_id.map(g["size"])).to_numpy(float) * len(x) / w.sum())
+        at = np.array([1.0, month_index(p.game_date).mean()])
+        tb = 1 / (1 + np.exp(-at @ beta))
+        tse = np.sqrt(se_p(rate, n) ** 2 + (tb * (1 - tb)) ** 2 * (at @ cov @ at))
+        t = month_index(x.game_date)
+        beta1, cov1 = logit_trend(x.is_overturned.to_numpy(float), t, np.ones(len(x)))
+        ahead = at[1] - t.mean()
+        pb = 1 / (1 + np.exp(-(np.log(base / (1 - base)) + beta1[1] * ahead)))
+        pse = np.sqrt(se_p(rate, n) ** 2 + v_base + (pb * (1 - pb) * ahead) ** 2 * cov1[1, 1])
+        c_reg = (r.groupby("challenge_team_id").size().reindex(n_post.index).fillna(0) / n_reg.reindex(n_post.index) * n_post).sum() / n_post.sum()
+        # challenges cluster by game, so the volume test uses the spread across postseason team-games
+        sides = pd.concat([gp[["game_pk", c]].set_axis(["game_pk", "team"], axis=1) for c in ("home_id", "away_id")])
+        per_game = sides.merge(p.groupby(["game_pk", "challenge_team_id"]).size().rename("k").reset_index(), how="left",
+                               left_on=["game_pk", "team"], right_on=["game_pk", "challenge_team_id"]).k.fillna(0)
+        rows.append({"initiator": role, "n_post": n, "regular_same_clubs": base, "postseason": rate, "gain": rate - base, "se": se,
+                     "z": (rate - base) / se, "trend_baseline": tb, "trend_gain": rate - tb, "trend_z": (rate - tb) / tse,
+                     "trend_pooled_baseline": pb, "trend_pooled_gain": rate - pb, "trend_pooled_z": (rate - pb) / pse,
+                     "challenges_regular_same_clubs": c_reg, "challenges_post": n / n_post.sum(),
+                     "challenges_z": (n - c_reg * n_post.sum()) / (per_game.std(ddof=1) * np.sqrt(n_post.sum()))})
+    return pd.DataFrame(rows)
+
+
+def same_players() -> pd.DataFrame:
+    """Postseason win rate by initiator against the same players' own regular-season rates, each
+    player weighted by his postseason challenges. Players with no regular-season challenge are
+    dropped. The SE carries the binomial noise of both the postseason and each player's season."""
+    reg, post = (pd.read_parquet(PROCESSED / f"challenges_{x}.parquet") for x in ("mlb_2026", "mlb_2026_post"))
+    rows = []
+    for role in ("batter", "catcher"):
+        p = post[post.initiator_role == role].groupby("initiator_id").is_overturned.agg(["size", "sum"])
+        r = reg[reg.initiator_role == role].groupby("initiator_id").is_overturned.agg(["size", "sum"]).reindex(p.index).fillna(0)
+        keep = r["size"] > 0
+        dropped = int(p["size"][~keep].sum())
+        p, r = p[keep], r[keep]
+        n, own = p["size"].sum(), r["sum"] / r["size"]
+        base, rate = (own * p["size"]).sum() / n, p["sum"].sum() / n
+        se = np.sqrt(se_p(rate, n) ** 2 + (p["size"] ** 2 * own * (1 - own) / r["size"]).sum() / n ** 2)
+        rows.append({"initiator": role, "players": len(p), "regular_won": int(r["sum"].sum()), "regular_n": int(r["size"].sum()),
+                     "regular_weighted": base, "post_won": int(p["sum"].sum()), "post_n": int(n), "postseason": rate,
+                     "gain": rate - base, "se": se, "z": (rate - base) / se, "post_dropped": dropped})
+    return pd.DataFrame(rows)
 
 
 def world_series() -> pd.DataFrame:
@@ -140,7 +209,14 @@ def main() -> None:
     sc = same_clubs()
     sc.to_csv(PROCESSED / "same_clubs_post.csv", index=False)
     print("\n=== overturn rate, postseason against the same clubs' regular seasons ===")
-    print(sc.round(3).to_string(index=False))
+    print(sc.set_index("initiator").T.round(3).to_string())
+
+    sp = same_players()
+    sp.to_csv(PROCESSED / "same_players_post.csv", index=False)
+    print("\n=== overturn rate, postseason against the same players' own regular seasons ===")
+    print(sp.round(3).to_string(index=False))
+    d, dse = sp.gain.iloc[0] - sp.gain.iloc[1], np.hypot(sp.se.iloc[0], sp.se.iloc[1])
+    print(f"hitters' gain minus catchers' gain: {d:+.3f} +/- {dse:.3f} (z = {d / dse:.2f})")
 
     ws = world_series()
     ws.to_csv(PROCESSED / "world_series_post.csv", index=False)

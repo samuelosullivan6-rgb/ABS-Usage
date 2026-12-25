@@ -48,7 +48,7 @@ def chart() -> None:
         ax.text(x[0] - 0.15, y[0] + (4 if col == "overturn_rate" else -5.5), label, color=INK, fontsize=10, fontweight="bold", ha="left")
         ax.text(xp + 0.25, yp, f"{pc(yp / 100)}%", color=INK, fontsize=10, fontweight="bold", va="center")
     ax.axvline(len(months) - 0.3, color=GRID, lw=1)
-    ax.text(xp, 3, "October\n(37 games)", color=MUTED, fontsize=9, ha="center", va="bottom")
+    ax.text(xp, 3, f"Postseason\n({int(cmp_.loc['games', 'postseason_value'])} games)", color=MUTED, fontsize=9, ha="center", va="bottom")
     ax.set_xticks(list(x) + [xp]); ax.set_xticklabels(months + [""])
     ax.set_ylim(0, 80); ax.set_yticks(range(0, 81, 20)); ax.set_yticklabels([f"{v}%" for v in range(0, 81, 20)])
     ax.set_xlim(-0.4, xp + 0.9)
@@ -93,7 +93,7 @@ def table() -> None:
             cell.set_text_props(color=INK)
         if cidx > 0 and r > 0:
             cell.get_text().set_ha("right"); cell.PAD = 0.04
-    ax.set_title("Regular season (2,429 games) against the postseason through World Series Game 2 (37 games)",
+    ax.set_title(f"Regular season ({int(c.loc['games', 'regular_value']):,} games) against the full postseason ({int(c.loc['games', 'postseason_value'])} games)",
                  loc="left", fontsize=10.5, color=INK, pad=4)
     fig.tight_layout()
     fig.savefig(FIG / "post_regular_vs_postseason_table.png"); plt.close(fig)

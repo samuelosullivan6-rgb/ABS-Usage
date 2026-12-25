@@ -10,6 +10,7 @@ Outputs (data/processed/, all with the _post suffix; regular-season tables are r
   monthly_trend_post.csv              regular-season challenge and overturn rates by month
   team_rates_post.csv                 share of hitters' misses challenged, by team, both seasons
   direction_post.csv                  challenge rate on misses by direction and distance band, both seasons
+  same_clubs_post.csv                 overturn rates against the same clubs' regular seasons, by initiator
 """
 from __future__ import annotations
 
@@ -83,6 +84,23 @@ def summarize(pt: pd.DataFrame, season: str, n_games: int) -> list[dict]:
     return rows
 
 
+def same_clubs() -> pd.DataFrame:
+    """Postseason overturn rate by initiator against the same clubs' regular-season rate,
+    each club weighted by its postseason challenges. SE is the postseason binomial one."""
+    reg, post = (pd.read_parquet(PROCESSED / f"challenges_{x}.parquet") for x in ("mlb_2026", "mlb_2026_post"))
+    rows = []
+    for role in ("batter", "catcher"):
+        r, p = reg[reg.initiator_role == role], post[post.initiator_role == role]
+        w = p.groupby("challenge_team_id").size()
+        base = r.groupby("challenge_team_id").is_overturned.mean().reindex(w.index)
+        rate = p.is_overturned.mean()
+        rows.append({"initiator": role, "n_post": len(p), "regular_same_clubs": (base * w).sum() / w.sum(),
+                     "postseason": rate, "gain": rate - (base * w).sum() / w.sum(), "se": se_p(rate, len(p))})
+    out = pd.DataFrame(rows)
+    out["z"] = out.gain / out.se
+    return out
+
+
 def main() -> None:
     reg, post = load("mlb_2026"), load("mlb_2026_post")
     g_reg = int(pd.read_csv(PROCESSED / "game_summaries_mlb_2026.csv").game_pk.nunique())
@@ -97,6 +115,11 @@ def main() -> None:
     pd.set_option("display.width", 200)
     print("=== regular vs postseason, batter challenges ===")
     print(cmp_.round(4).to_string())
+
+    sc = same_clubs()
+    sc.to_csv(PROCESSED / "same_clubs_post.csv", index=False)
+    print("\n=== overturn rate, postseason against the same clubs' regular seasons ===")
+    print(sc.round(3).to_string(index=False))
 
     # monthly learning curve, regular season
     m = misses(reg)

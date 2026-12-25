@@ -7,6 +7,7 @@ prior (run_pipeline.sh 2026). Outputs (data/processed/):
   acc_calls.csv           wrong calls by the ABS box: ACC against MLB 2026
   acc_ump_zone.csv        called-strike share just outside the box, by side
   acc_plate_edges.csv     where the called zone ends on each side of the plate (tracking check)
+  acc_tracking_check.csv  the 2026 count if every pitch were tracked an inch or two off
   acc_height_check.csv    the same counts if every listed height is off by an inch
   acc_games_2026.csv      2026 tournament, game by game
   acc_simulation.csv      challenges, overturns and runs at 2, 3 and 5 challenges per team
@@ -17,7 +18,8 @@ prior (run_pipeline.sh 2026). Outputs (data/processed/):
 Two simulations. "mlb_behavior" has ACC teams challenge at the rate MLB teams did in 2026 on
 pitches of the same side, distance, direction and strike count with a challenge in hand.
 "dynamic" is the policy of 06_policy.py: MLB's league perceptual noise, a calibrated belief fit
-on the ACC pitches, and the token priced by backward induction. Run values are MLB 2026 stakes.
+on the ACC pitches, and the token priced by backward induction. Run values are MLB 2026 stakes
+by count, outs and bases (winvalue.CallValue).
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from abs_judgment.college import ACC_TEAMS, add_calls, add_geometry  # noqa: E402
 from abs_judgment.config import COLLEGE_TOKENS_PER_GAME, PROCESSED  # noqa: E402
 from abs_judgment.judgment import miss_direction  # noqa: E402
+from abs_judgment.zone import edge_distance_in_np  # noqa: E402
 from abs_judgment.policy import (  # noqa: E402
     attach_stakes, extras_value, fit_logit_1d, simulate_policy, subjective_p, token_value_dp, token_value_table,
 )
@@ -180,6 +183,19 @@ def main() -> None:
             hs.append({"height_error_in": off, **{k: v for k, v in call_row(n, d).items() if k in ("sample", "wrong_strikes", "wrong_balls", "wrong_per_team_game")}})
     hs = pd.DataFrame(hs); hs.to_csv(PROCESSED / "acc_height_check.csv", index=False)
     print("\nif listed heights are off\n" + hs.round(3).to_string(index=False))
+
+    # ---- how much a tracking offset would matter ---------------------------------
+    tc = []
+    for dx, dz in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (0, -2), (0, 2)):
+        e = edge_distance_in_np(t26.mid_x.to_numpy() + dx / 12, t26.mid_z.to_numpy() + dz / 12, t26.sz_top.to_numpy(), t26.sz_bot.to_numpy())
+        tc.append({"shift_x_in": dx, "shift_z_in": dz, "wrong_calls": int(np.where(t26.side == "bat", e > 0, e <= 0).sum())})
+    tc = pd.DataFrame(tc); tc.to_csv(PROCESSED / "acc_tracking_check.csv", index=False)
+    print("\n2026 wrong calls if tracking were offset\n" + tc.to_string(index=False))
+    per_call, calls_tg = calls.set_index("sample").share_calls_wrong, calls.set_index("sample").calls_per_team_game
+    ha, hm = per_call["ACC tournament 2026"], per_call["MLB 2026"]
+    dn = calls_tg["ACC tournament 2026"] - calls_tg["MLB 2026"]
+    print(f"gap in wrong calls per team-game {ha * calls_tg['ACC tournament 2026'] - hm * calls_tg['MLB 2026']:.2f}, "
+          f"of which more called pitches: {hm * dn:.2f} (at MLB's rate) to {ha * dn:.2f} (at the ACC's)")
 
     # ---- 2026 tournament by game ----------------------------------------------
     rows = []

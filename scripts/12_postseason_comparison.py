@@ -10,6 +10,7 @@ Outputs (data/processed/, all with the _post suffix; regular-season tables are r
   monthly_trend_post.csv              regular-season challenge and overturn rates by month
   team_rates_post.csv                 share of hitters' misses challenged, by team, both seasons
   direction_post.csv                  challenge rate on misses by direction and distance band, both seasons
+  world_series_post.csv               World Series challenges by game, club and initiator
   same_clubs_post.csv                 overturn rates against the same clubs' regular seasons, by initiator
 """
 from __future__ import annotations
@@ -101,6 +102,26 @@ def same_clubs() -> pd.DataFrame:
     return out
 
 
+def world_series() -> pd.DataFrame:
+    """Challenges and overturns in each World Series game, by club, hitters against battery.
+    The World Series is the last series: the games between the clubs of the final postseason game."""
+    games = pd.read_csv(PROCESSED / "games_mlb_2026_post.csv").sort_values("game_date")
+    clubs = {games.home_id.iloc[-1], games.away_id.iloc[-1]}
+    ws = games[[{h, a} == clubs for h, a in zip(games.home_id, games.away_id)]].reset_index(drop=True)
+    pt = pd.read_parquet(PROCESSED / "pitch_table_mlb_2026_post.parquet", columns=["home_id", "away_id", "home_team", "away_team"])
+    names = {**dict(zip(pt.home_id, pt.home_team)), **dict(zip(pt.away_id, pt.away_team))}
+    ch = pd.read_parquet(PROCESSED / "challenges_mlb_2026_post.parquet")
+    rows = []
+    for i, g in ws.iterrows():
+        for tid in (g.away_id, g.home_id):
+            c = ch[(ch.game_pk == g.game_pk) & (ch.challenge_team_id == tid)]
+            r = {"game": i + 1, "date": g.game_date, "club": names[tid]}
+            for lab, x in (("hitters", c[c.initiator_role == "batter"]), ("battery", c[c.initiator_role != "batter"])):
+                r[lab], r[f"{lab}_overturned"] = len(x), int(x.is_overturned.sum())
+            rows.append(r)
+    return pd.DataFrame(rows)
+
+
 def main() -> None:
     reg, post = load("mlb_2026"), load("mlb_2026_post")
     g_reg = int(pd.read_csv(PROCESSED / "game_summaries_mlb_2026.csv").game_pk.nunique())
@@ -120,6 +141,11 @@ def main() -> None:
     sc.to_csv(PROCESSED / "same_clubs_post.csv", index=False)
     print("\n=== overturn rate, postseason against the same clubs' regular seasons ===")
     print(sc.round(3).to_string(index=False))
+
+    ws = world_series()
+    ws.to_csv(PROCESSED / "world_series_post.csv", index=False)
+    print("\n=== World Series challenges by game ===")
+    print(ws.to_string(index=False))
 
     # monthly learning curve, regular season
     m = misses(reg)

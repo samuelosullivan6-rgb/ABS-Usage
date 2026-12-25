@@ -1,9 +1,10 @@
 # ABS challenge judgment
 
-**In short:** I rebuilt every challenge from MLB's first season of the Automated Ball-Strike (ABS) challenge system (10,557 in the regular season, matching Baseball Savant) from public game feeds. Then I asked two questions. When is a challenge token worth spending? Can a hitter's eye for the zone be measured from the pitches he takes and challenges? The short answers: hitters leave about 40 runs per team-season unchallenged and skip the high strike most of all. A token is worth less than Savant's flat 0.20 runs all game, so the right rule spends it earlier. In October the same hitters got sharply more selective. Willingness to challenge is a stable per-hitter trait, but accuracy is not yet measurable for one hitter in one season, and the work says so.
+**In short:** I rebuilt every challenge from MLB's first season of the Automated Ball-Strike (ABS) challenge system (10,557 in the regular season, matching Baseball Savant) from public game feeds. Then I asked two questions. When is a challenge token worth spending? Can a hitter's eye for the zone be measured from the pitches he takes and challenges? The short answers: hitters leave about 40 runs per team-season unchallenged and skip the high strike most of all. A token is worth less than Savant's flat 0.20 runs all game, so the right rule spends it earlier. In the postseason the same hitters got sharply more selective. Willingness to challenge is a stable per-hitter trait, but accuracy is not yet measurable for one hitter in one season, and the work says so.
 
 - **Club brief** (one page for coaches and front offices): [report/club_brief_2026_standalone.html](https://samuelosullivan6-rgb.github.io/ABS-Usage/report/club_brief_2026_standalone.html)
 - **Regular season vs. postseason:** [below](#postseason-hitters-got-selective)
+- **The ACC and the 2027 college rule:** [docs/acc_2026.md](docs/acc_2026.md)
 - **Full results, method and modeling choices:** links in the next paragraph
 
 ![Token value by half-inning](docs/figures/token_value.png)
@@ -48,9 +49,25 @@ Among hitters with similar chase rates, does poor challenge judgment predict cos
 
 ## Postseason: hitters got selective
 
-Through World Series Game 2 (37 games), compared with the same clubs' regular seasons (`scripts/12_postseason_comparison.py` to `14_postseason_figures.py`). Weighted by their October challenges, the postseason clubs' hitters were overturned 47% of the time in the regular season and 63% in October, a 16-point gain within the same teams on 64 challenges, about two and a half standard errors. Catchers stayed at 58%. Hitters challenged slightly less often (0.86 per team-game against 0.98). The change was selection: the median challenged pitch moved from 0.06 inches inside the box to 0.89 inches outside it. The high-strike gap did not close.
+The full postseason (40 games, 191 challenges), compared with the same clubs' regular seasons (`scripts/12_postseason_comparison.py` to `14_postseason_figures.py`). Weighted by their postseason challenges, the postseason clubs' hitters were overturned 47% of the time in the regular season and 63% in the postseason, a 16-point gain within the same teams on 65 challenges, 2.7 standard errors. Catchers went from 57% to 61%, within the noise. Hitters challenged less often (0.81 per team-game against 0.98). The change was selection: the median challenged pitch moved from 0.06 inches inside the box to 0.97 inches outside it. The high-strike gap did not close.
+
+In the World Series the catchers did nearly all of it: 27 of 29 challenges, 19 overturned. Hitters challenged twice in five games. Overturned / challenged:
+
+| Game | Milwaukee hitters | Milwaukee battery | Tampa Bay hitters | Tampa Bay battery |
+|---|---|---|---|---|
+| 1, Oct 23 | 0 / 0 | 2 / 2 | 0 / 0 | 0 / 1 |
+| 2, Oct 24 | 0 / 0 | 1 / 3 | 0 / 1 | 1 / 1 |
+| 3, Oct 26 | 0 / 0 | 4 / 4 | 0 / 0 | 3 / 4 |
+| 4, Oct 27 | 0 / 0 | 2 / 3 | 1 / 1 | 4 / 7 |
+| 5, Oct 28 | 0 / 0 | 1 / 1 | 0 / 0 | 1 / 1 |
 
 ![Regular season against postseason](docs/figures/post_regular_vs_postseason_table.png)
+
+## The ACC: what a challenge system would change
+
+No public source found shows the ACC using ball-strike challenges yet; the NCAA approved them as an optional rule for 2027. MLB's feed has pitch tracking for 72 ACC games since 2022, mostly the conference tournament. By the ABS box, 254 calls in the 2026 tournament would have been reversed, 8.5 per team-game against 5.0 in MLB, because ACC umpires call a wider plate. With three challenges per team, used the way MLB teams used theirs, about a quarter would have been fixed. Full write-up, with real Division II ABS challenges and the ACC's replay challenges: [docs/acc_2026.md](docs/acc_2026.md).
+
+![Called-strike share just off the box](docs/figures/acc_called_zone.png)
 
 ## Club brief
 
@@ -69,6 +86,8 @@ scripts/11_club_brief.py
 Setup: `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/python -m pytest -q`. Raw data is gitignored; processed tables land in `data/processed/`.
 
 Postseason: add `--postseason` (and `--end YYYY-MM-DD` to stop at a date) to `01_pull_statsapi.py`, `02_pull_statcast.py` and `04_build_pitch_table.py`; outputs carry `_post`. Then run `12_postseason_comparison.py` through `14_postseason_figures.py`.
+
+ACC: `15_acc_pull.py`, `16_acc_analysis.py`, `17_acc_figures.py`, after the MLB pipeline.
 
 ## Reusing it
 

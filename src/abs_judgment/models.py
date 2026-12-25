@@ -52,6 +52,24 @@ def assemble(judg: pd.DataFrame, hs: pd.DataFrame, prev_chase: pd.DataFrame | No
     return df
 
 
+def bootstrap_judgment(fit, n_rows: int, draws: int = 500) -> np.ndarray:
+    """judgment_z coefficient over resampled hitters. The design matrix is built once by the
+    fitted model and its rows are resampled; a level missing from a draw leaves an all-zero
+    column, which the minimum-norm solution ignores, so the coefficient is the one a fresh
+    fit on the draw would give. Rows the model dropped for missing values are skipped."""
+    rng = np.random.default_rng(0)
+    dropped = fit.model.data.missing_row_idx or []
+    row = np.full(n_rows, -1)
+    row[np.setdiff1d(np.arange(n_rows), dropped)] = np.arange(len(fit.model.endog))
+    X, y, j = fit.model.wexog, fit.model.wendog, fit.model.exog_names.index("judgment_z")
+    out = np.empty(draws)
+    for b in range(draws):
+        i = row[rng.integers(0, n_rows, n_rows)]
+        i = i[i >= 0]
+        out[b] = np.linalg.lstsq(X[i], y[i], rcond=None)[0][j]
+    return out
+
+
 def fit_outcome(df: pd.DataFrame, outcome: str, weight_col: str, extra: str = "") -> dict:
     d = df[df[outcome].notna() & df[weight_col].notna() & (df[weight_col] > 0)].copy()
     f = f"{outcome} ~ judgment_z + C(chase_q) + criterion_z + bat_speed + C(bat_side)" + (f" + {extra}" if extra else "")
@@ -59,16 +77,7 @@ def fit_outcome(df: pd.DataFrame, outcome: str, weight_col: str, extra: str = ""
     f0 = f"{outcome} ~ C(chase_q) + criterion_z + bat_speed + C(bat_side)" + (f" + {extra}" if extra else "")
     m0 = smf.wls(f0, data=d, weights=d[weight_col]).fit()
     # bootstrap over hitters
-    rng = np.random.default_rng(0)
-    bs = []
-    for _ in range(500):
-        idx = rng.integers(0, len(d), len(d))
-        dd = d.iloc[idx]
-        try:
-            bs.append(smf.wls(f, data=dd, weights=dd[weight_col]).fit().params["judgment_z"])
-        except Exception:  # noqa: BLE001
-            pass
-    bs = np.array(bs)
+    bs = bootstrap_judgment(m, len(d))
     return {
         "outcome": outcome, "n": len(d),
         "beta_judgment": m.params["judgment_z"], "se_hc1": m.bse["judgment_z"], "p_hc1": m.pvalues["judgment_z"],
@@ -118,16 +127,7 @@ def fit_yoy_baseline(df: pd.DataFrame) -> dict | None:
         return None
     w = d.rb_balls_seen
     m = smf.wls("rb_chase_rate ~ judgment_z + criterion_z + rb_chase_rate_prev + bat_speed + C(bat_side)", data=d, weights=w).fit(cov_type="HC1")
-    rng = np.random.default_rng(0)
-    bs = []
-    for _ in range(500):
-        dd = d.iloc[rng.integers(0, len(d), len(d))]
-        try:
-            bs.append(smf.wls("rb_chase_rate ~ judgment_z + criterion_z + rb_chase_rate_prev + bat_speed + C(bat_side)",
-                              data=dd, weights=dd.rb_balls_seen).fit().params["judgment_z"])
-        except Exception:  # noqa: BLE001
-            pass
-    bs = np.array(bs)
+    bs = bootstrap_judgment(m, len(d))
     return {"outcome": "chase_rate_given_prev", "n": len(d), "beta_judgment": m.params["judgment_z"],
             "se_hc1": m.bse["judgment_z"], "p_hc1": m.pvalues["judgment_z"],
             "boot_lo": np.percentile(bs, 2.5), "boot_hi": np.percentile(bs, 97.5),

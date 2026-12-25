@@ -26,7 +26,7 @@ def main() -> None:
     ap.add_argument("--prev-season", type=int, default=2025)
     ap.add_argument("--min-decisions", type=int, default=60)
     ap.add_argument("--min-pa", type=int, default=150)
-    ap.add_argument("--min-challenges", type=int, default=8,
+    ap.add_argument("--min-challenges", type=int, nargs="+", default=[8],
                     help="the slope is unidentified for rare challengers; its reliability, with intervals, is in reliability_checks_<label>.csv")
     a = ap.parse_args()
 
@@ -38,13 +38,18 @@ def main() -> None:
     prev = None
     days = sorted(RAW_STATCAST.glob(f"{a.prev_season}-*.csv"))
     if days:
-        sc = load_statcast_days(days)
+        sc = load_statcast_days(days, ["batter", "description", "plate_x", "plate_z", "sz_top", "sz_bot"])
         prev = rulebook_chase_from_statcast(sc, min_pitches=500)
         print(f"previous season {a.prev_season}: {len(days)} days, {len(sc):,} pitches, {len(prev)} hitters")
 
-    df = assemble(J, hs, prev, min_decisions=a.min_decisions, min_pa=a.min_pa, min_challenges=a.min_challenges)
-    suffix = f"{a.label}" if a.min_challenges == 8 else f"{a.label}_minchal{a.min_challenges}"
-    print(f"analysis sample: {len(df)} hitter-seasons (>= {a.min_decisions} decisions, >= {a.min_challenges} challenges, >= {a.min_pa} PA)")
+    for mc in a.min_challenges:
+        run_test(a, J, hs, prev, mc)
+
+
+def run_test(a: argparse.Namespace, J: pd.DataFrame, hs: pd.DataFrame, prev: pd.DataFrame | None, min_challenges: int) -> None:
+    df = assemble(J, hs, prev, min_decisions=a.min_decisions, min_pa=a.min_pa, min_challenges=min_challenges)
+    suffix = f"{a.label}" if min_challenges == 8 else f"{a.label}_minchal{min_challenges}"
+    print(f"analysis sample: {len(df)} hitter-seasons (>= {a.min_decisions} decisions, >= {min_challenges} challenges, >= {a.min_pa} PA)")
     print(f"corr(judgment_z, chase_rate) = {df[['judgment_z', 'chase_rate']].corr().iloc[0, 1]:+.3f}; "
           f"corr(criterion_z, chase_rate) = {df[['criterion_z', 'chase_rate']].corr().iloc[0, 1]:+.3f}")
 

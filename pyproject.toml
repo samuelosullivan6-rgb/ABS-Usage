@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+fast = ["orjson"]  # parses the game feeds faster; the standard library is used without it
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -12,11 +12,18 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import os
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Iterable
 
 import requests
+
+try:
+    import orjson  # optional: parses a feed about three times faster
+except ImportError:
+    orjson = None
 
 from .config import RAW_STATSAPI, TOKENS_PER_GAME, USER_AGENT
 
@@ -66,8 +73,9 @@ def fetch_feed(pk: int, cache_dir: Path = RAW_STATSAPI, retries: int = 4) -> dic
     """Live feed for one game, cached as gzip JSON."""
     p = feed_path(pk, cache_dir)
     if p.exists():
-        with gzip.open(p, "rt", encoding="utf-8") as f:
-            return json.load(f)
+        with gzip.open(p, "rb") as f:
+            raw = f.read()
+        return orjson.loads(raw) if orjson else json.loads(raw)
     for attempt in range(retries):
         try:
             r = _session.get(FEED_URL.format(pk=pk), timeout=90)
@@ -292,3 +300,30 @@ def extract_many(pks: Iterable[int], cache_dir: Path = RAW_STATSAPI):
             yield extract_game(fetch_feed(pk, cache_dir))
         except Exception as e:  # noqa: BLE001
             log.error("extract failed for %s: %s", pk, e)
+
+
+def _columns(rows: list[dict]) -> dict[str, list]:
+    return {k: [r[k] for r in rows] for k in rows[0]} if rows else {}
+
+
+def _extract_chunk(args: tuple[list[int], Path]) -> tuple[dict, dict, list[dict]]:
+    P, C, S = [], [], []
+    for pitches, challenges, summary in extract_many(*args):
+        P.extend(pitches); C.extend(challenges); S.append(summary)
+    return _columns(P), _columns(C), S
+
+
+def extract_tables(pks: list[int], cache_dir: Path = RAW_STATSAPI, workers: int | None = None):
+    """extract_many over all cores, as (pitch columns, challenge columns, summaries) in the order
+    of pks. Columns, not rows, come back from the workers: they are far cheaper to send."""
+    workers = workers or os.cpu_count() or 1
+    size = max(1, -(-len(pks) // (workers * 4)))
+    jobs = [(pks[i:i + size], cache_dir) for i in range(0, len(pks), size)]
+    P, C, S = {}, {}, []
+    with ProcessPoolExecutor(workers) as ex:
+        for p, c, s in ex.map(_extract_chunk, jobs):
+            for whole, part in ((P, p), (C, c)):
+                for k, v in part.items():
+                    whole.setdefault(k, []).extend(v)
+            S.extend(s)
+    return P, C, S

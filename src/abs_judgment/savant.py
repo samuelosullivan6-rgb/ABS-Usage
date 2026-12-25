@@ -62,12 +62,15 @@ def fetch_statcast_day(date: str, game_type: str = "R", cache_dir: Path = RAW_ST
     raise RuntimeError(f"could not fetch statcast for {date}")
 
 
-def load_statcast_days(paths: list[Path]) -> pd.DataFrame:
+def load_statcast_days(paths: list[Path], usecols: list[str] | None = None) -> pd.DataFrame:
+    """Daily CSVs as one table; usecols keeps only those columns, where present."""
+    keep = None if usecols is None else set(usecols)
     frames = []
     for p in paths:
         if p.stat().st_size < 200:
             continue  # off day
-        df = pd.read_csv(p, low_memory=False, encoding="utf-8-sig")
+        df = pd.read_csv(p, low_memory=False, encoding="utf-8-sig",
+                         usecols=None if keep is None else (lambda c: c in keep))
         if len(df):
             frames.append(df)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()

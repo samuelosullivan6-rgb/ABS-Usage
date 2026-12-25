@@ -172,14 +172,32 @@ def interp_belief(grid: pd.DataFrame, sigma_in) -> tuple[np.ndarray, np.ndarray]
 # --------------------------------------------------------------------------- #
 # Backward induction
 # --------------------------------------------------------------------------- #
-def _bellman_step(V_next: np.ndarray, q: float, P: np.ndarray, S: np.ndarray) -> np.ndarray:
+class ExpectedGain:
+    """E[max(0, p s - (1 - p) d)] over the opportunities, as a function of the token's value d.
+
+    That is the average gain from holding a token worth d when the best decision is taken at each
+    opportunity. A challenge pays only when p s / (1 - p) > d, so after one sort by that ratio
+    each d needs a binary search and two running sums instead of a pass over every pitch."""
+
+    def __init__(self, p: np.ndarray, s: np.ndarray, weight: np.ndarray | None = None):
+        w = np.full(len(p), 1 / len(p)) if weight is None else weight
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(p < 1, p * s / (1 - p), np.inf)
+        order = np.argsort(ratio)
+        self.ratio = ratio[order]
+        self.gain = np.r_[np.cumsum((w * p * s)[order][::-1])[::-1], 0.0]
+        self.risk = np.r_[np.cumsum((w * (1 - p))[order][::-1])[::-1], 0.0]
+
+    def __call__(self, d: float) -> float:
+        i = np.searchsorted(self.ratio, d, side="right")
+        return self.gain[i] - d * self.risk[i]
+
+
+def _bellman_step(V_next: np.ndarray, q: float, gain: ExpectedGain) -> np.ndarray:
     """One slot of the Bellman recursion: values now given values at the next slot."""
-    out = np.empty_like(V_next)
-    out[0] = V_next[0]
+    out = V_next.copy()
     for k in range(1, len(V_next)):
-        v_keep, v_lose = V_next[k], V_next[k - 1]
-        best = np.maximum(v_keep, P * (S + v_keep) + (1 - P) * v_lose)
-        out[k] = (1 - q) * v_keep + q * best.mean()
+        out[k] += q * gain(V_next[k] - V_next[k - 1])
     return out
 
 
@@ -191,8 +209,7 @@ def extras_value(opps: pd.DataFrame, lam_per_half: float, rho: float, k_max: int
     Vx[:, 2*slots] = rho * X(max(k, 1)) with X(k) = Vx[k, 0] (the next inning, after
     the top-up), solved by fixed-point iteration (a contraction since rho < 1)."""
     q = min(lam_per_half / slots, 1.0)
-    P = opps[p_col].to_numpy(float)
-    S = opps[s_col].to_numpy(float)
+    gain = ExpectedGain(opps[p_col].to_numpy(float), opps[s_col].to_numpy(float))
     E = 2 * slots
     Vx = np.zeros((k_max + 1, E + 1))
     for _ in range(max_iter):
@@ -200,7 +217,7 @@ def extras_value(opps: pd.DataFrame, lam_per_half: float, rho: float, k_max: int
         term = rho * X[np.maximum(np.arange(k_max + 1), 1)]
         Vx[:, E] = term
         for s in range(E - 1, -1, -1):
-            Vx[:, s] = _bellman_step(Vx[:, s + 1], q, P, S)
+            Vx[:, s] = _bellman_step(Vx[:, s + 1], q, gain)
         if np.abs(Vx[:, 0] - X).max() < tol:
             break
     return Vx
@@ -218,14 +235,14 @@ def token_value_dp(opps: pd.DataFrame, lam_per_half: float, k_max: int = 2,
     V[k, T] = p_extras * X(max(k, 1)) and V[0, :] = p_extras * X(1); see the module doc."""
     T = n_half * slots
     q = min(lam_per_half / slots, 1.0)
-    P = opps[p_col].to_numpy(float)
     S = opps[s_col].to_numpy(float)
+    gain = ExpectedGain(opps[p_col].to_numpy(float), S)
     V = np.zeros((k_max + 1, T + 1))
     if p_extras > 0:
         X = extras_value(opps, lam_per_half, rho, k_max, slots, p_col, s_col)[:, 0]
         V[:, T] = p_extras * X[np.maximum(np.arange(k_max + 1), 1)]
     for t in range(T - 1, -1, -1):
-        V[:, t] = _bellman_step(V[:, t + 1], q, P, S)
+        V[:, t] = _bellman_step(V[:, t + 1], q, gain)
     # scalar threshold summary at the median stake
     s_med = float(np.median(S))
     thr_med = np.full((k_max + 1, T + 1), np.nan)
@@ -319,6 +336,8 @@ def simulate_policy(opps: pd.DataFrame, rule: str, V: np.ndarray | None = None, 
         raise ValueError(rule)
     k_cap = V.shape[0] - 1 if rule == "dynamic" else start_tokens
 
+    # only pitches some token count would challenge can change anything
+    cand = np.flatnonzero(flip if rule == "oracle" else p >= np.min(thr[1:], axis=0))
     starts = np.flatnonzero(np.r_[True, gk[1:] != gk[:-1]])
     ends = np.r_[starts[1:], len(gk)]
     g_runs = np.zeros(len(starts))
@@ -329,7 +348,7 @@ def simulate_policy(opps: pd.DataFrame, rule: str, V: np.ndarray | None = None, 
         last_inning = 0
         runs, n_chal, n_flip = 0.0, 0, 0
         h_id = home[a0]
-        for i in range(a0, a1):
+        for i in cand[np.searchsorted(cand, a0):np.searchsorted(cand, a1)].tolist():
             inn = inning[i]
             if extras_topup and inn >= 10 and inn != last_inning:
                 last_inning = inn

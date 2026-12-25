@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from abs_judgment.config import POSTSEASON, PROCESSED, RAW_STATCAST, RAW_STATCAST_POST, SEASONS  # noqa: E402
 from abs_judgment.savant import load_statcast_days  # noqa: E402
-from abs_judgment.statsapi import extract_many, feed_path  # noqa: E402
+from abs_judgment.statsapi import extract_tables, feed_path  # noqa: E402
 from abs_judgment.zone import edge_distance_in_np, midplate_location_np  # noqa: E402
 
 SWING_CODES = {"F", "S", "X", "D", "E", "T", "W", "L", "M", "R", "Q"}
@@ -59,9 +59,7 @@ def main() -> None:
     pks = sorted({int(pk) for pk in games.game_pk if feed_path(int(pk)).exists()})
     rep.append(f"games listed {len(games)} ({games.game_pk.nunique()} unique; suspended games repeat), feeds cached {len(pks)}")
 
-    P, C, S = [], [], []
-    for pitches, challenges, summary in extract_many(pks):
-        P.extend(pitches); C.extend(challenges); S.append(summary)
+    P, C, S = extract_tables(pks)
     pt = pd.DataFrame(P); ch = pd.DataFrame(C); gs = pd.DataFrame(S)
     rep.append(f"pitches {len(pt):,}  challenges {len(ch):,}  games {len(gs):,}")
 
@@ -112,7 +110,7 @@ def main() -> None:
     # ---- Statcast join (MLB only) --------------------------------------------
     if a.sport == 1:
         days = sorted(sc_dir.glob(sc_glob))
-        sc = load_statcast_days(days)
+        sc = load_statcast_days(days, SC_KEEP)
         rep.append(f"statcast days {len(days)}, rows {len(sc):,}")
         sc = sc[[c for c in SC_KEEP if c in sc.columns]].copy()
         sc = sc.rename(columns={"zone": "sc_zone", "sz_top": "sc_sz_top", "sz_bot": "sc_sz_bot",

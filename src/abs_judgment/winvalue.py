@@ -115,6 +115,10 @@ class CallValue:
 
     def home_win(self, h: int, home_lead: int, dist: np.ndarray) -> float:
         """Home win probability in half h given the distribution of runs left in it."""
+        return float(self.home_after(h, home_lead) @ dist)
+
+    def home_after(self, h: int, home_lead: int) -> np.ndarray:
+        """Home win probability by the number of runs still to score in half h."""
         home_bats, r = h % 2 == 1, np.arange(RMAX + 1)
         new = home_lead + r if home_bats else home_lead - r
         v = self.win[h + 1][np.clip(new, -DMAX, DMAX) + DMAX]
@@ -122,7 +126,7 @@ class CallValue:
             v = np.where(new > 0, 1.0, v)
         if h >= 17 and home_bats:
             v = np.where(new > 0, 1.0, np.where(new < 0, 0.0, v))
-        return float(v @ dist)
+        return v
 
     def batting_win(self, h: int, lead: int, b: int, s: int, o: int, r: int) -> float:
         """Batting team's win probability before a pitch; lead is the batting team's."""

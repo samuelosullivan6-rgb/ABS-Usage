@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .policy import fit_logit_1d, subjective_p
+from .policy import ExpectedGain, fit_logit_1d, subjective_p
 from .winvalue import DMAX, RMAX, STATES, CallValue
 
 SLOTS = 8          # decision slots per half-inning
@@ -50,7 +50,11 @@ def believe(o: pd.DataFrame, sigma: float, seed: int) -> pd.DataFrame:
 def stake_arrays(m: CallValue) -> tuple[np.ndarray, np.ndarray]:
     """(runs[state], wins[half, batting lead + DMAX, state]) gained from flipping a call."""
     runs = np.array([m.runs(*t) for t in STATES])
-    wins = np.array([[[m.wins(h, x, *t) for t in STATES] for x in range(-DMAX, DMAX + 1)] for h in range(HALVES)])
+    gap = np.array([m.after_call(*t, True) - m.after_call(*t, False) for t in STATES])  # [state, runs]
+    wins = np.empty((HALVES, 2 * DMAX + 1, len(STATES)))
+    for h in range(HALVES):
+        for i, lead in enumerate(range(-DMAX, DMAX + 1)):
+            wins[h, i] = gap @ m.home_after(h, lead) if h % 2 else -(gap @ m.home_after(h, -lead))
     return runs, np.maximum(wins, 0)
 
 
@@ -69,7 +73,7 @@ def kept_value(m: CallValue, o: pd.DataFrame, half_innings: int, runs: np.ndarra
         n = np.zeros((len(STATES), len(p)))
         np.add.at(n, (x.state.to_numpy(), bins[x.index].to_numpy()), 1)
         arrive[bat] = n / n.sum(), len(x) / half_innings / SLOTS
-    r = np.arange(RMAX + 1)
+    r, same = np.arange(RMAX + 1), {}
     V = np.zeros((2, HALVES + 1, 2 * DMAX + 1, SLOTS + 1, k_max + 1))
     for home in (0, 1):
         for h in range(HALVES - 1, -1, -1):
@@ -85,12 +89,15 @@ def kept_value(m: CallValue, o: pd.DataFrame, half_innings: int, runs: np.ndarra
                 over = home_lead > 0 if (h >= 16 and h % 2 == 0) else (home_lead != 0 if h >= 17 else np.zeros(len(r), bool))
                 nxt[over] = 0
                 V[home, h, i, SLOTS] = m.half_runs(h) @ nxt
-                s = (runs if unit == "runs" else wins[h, i if bat else 2 * DMAX - i])[:, None]
+                s = runs if unit == "runs" else wins[h, i if bat else 2 * DMAX - i]
+                if unit == "wins" or bat not in same:
+                    same[bat] = ExpectedGain(np.tile(p, len(STATES)), np.repeat(s, len(p)), w.ravel())
+                gain = same[bat]
                 for t in range(SLOTS - 1, -1, -1):
                     n = V[home, h, i, t + 1]
                     out = n.copy()
                     for k in range(1, k_max + 1):
-                        out[k] += q * (w * np.maximum(0, p[None] * s - (1 - p[None]) * (n[k] - n[k - 1]))).sum()
+                        out[k] += q * gain(n[k] - n[k - 1])
                     V[home, h, i, t] = out
     return V
 

@@ -211,10 +211,11 @@ def build_data(label: str) -> dict:
     counts = pd.Series([r["label"] for r in hitters if r["pa"] >= 150]).value_counts().to_dict()
 
     # ---- study tables
+    sim = sim.set_index("rule").loc[["static", "flat_price", "dynamic", "observed", "oracle"]].reset_index()
     sim_rows = sim[["rule", "overturned", "challenges_per_team_game", "overturn_rate", "runs_per_team_162", "minus_static", "minus_static_se",
                     "minus_observed", "minus_observed_se"]].round(3).to_dict("records")
     seed_rows = seeds.round(4).to_dict("records")
-    sens_rows = sens.sort_values(["belief", "sigma"], ascending=[True, True]).round(4).to_dict("records")
+    sens_rows = sens.sort_values(["belief", "sigma"], ascending=[True, True]).round(6).to_dict("records")
 
     # ---- the dugout guidance, worded from the token values (whichever way they point)
     t1 = tv[tv.tokens == 1].sort_values("half_inning")
@@ -452,7 +453,7 @@ a{color:var(--accent)}
     </figure>
   </div>
   <h3>How sure you need to be</h3>
-  <p>Percent chance the call flips that justifies a challenge, by inning, tokens held and what the pitch is worth. The second number in each cell is how far off the plate the pitch has to look to an average eye that knows the umpire is right on about @@UMP_RIGHT@@% of near-edge calls (negative means a pitch that looks a touch inside is still worth it).</p>
+  <p>Percent chance the call flips that justifies a challenge, by inning, tokens held and what the pitch is worth. The second number in each cell is how far off the plate the pitch has to look to an average eye that knows the umpire is right on about @@UMP_RIGHT@@% of near-edge calls (negative means a pitch that looks inside the zone is still worth it).</p>
   <div class="tablebox"><table id="dugout"><thead><tr><th>Innings</th><th>Tokens</th>@@DUGOUT_HEAD@@</tr></thead><tbody>@@DUGOUT_ROWS@@</tbody></table></div>
   <p class="src">Threshold = token value / (stake + token value). Inches = the perceived edge at which the calibrated belief P(flip | perceived edge) = expit(@@BELIEF_A@@ + @@BELIEF_B@@ × edge) reaches the threshold, for league-average perceptual noise of @@SIGMA@@ in. Per-hitter versions are in the cards below. Source: policy_belief_@@LABEL@@.json.</p>
 </section>
@@ -691,13 +692,14 @@ function keyNav(svg, n, getIdx, show, hide){ svg.addEventListener("keydown", e =
 (function(){
   const fig = document.getElementById("viz-bars"), plot = fig.querySelector(".viz-plot"), D = DATA.charts.bars;
   const names = {static: "Static rule (Savant breakeven)", flat_price: "One price all game", dynamic: "Dynamic rule (this study)", observed: "Observed behavior", oracle: "Oracle (perfect eyes)"};
+  const short = {static: "Savant's price", flat_price: "One price", dynamic: "Dynamic", observed: "Observed", oracle: "Oracle"};
   responsive(plot, () => {
     const W = Math.max(280, plot.clientWidth), row = 34, m = {t: 8, r: 56, b: 28, l: Math.min(230, Math.max(120, W * 0.32))}, H = m.t + D.length * row + m.b, xMax = Math.ceil(Math.max(...D.map(d => d.runs)) * 1.08 / 20) * 20;
     plot.replaceChildren(); const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, tabindex: 0}, plot);
     const x = v => m.l + v / xMax * (W - m.l - m.r);
     ticks(0, xMax, 6).forEach(v => { el("line", {x1: x(v), x2: x(v), y1: m.t, y2: H - m.b, stroke: "var(--viz-grid)"}, svg); txt(svg, x(v), H - m.b + 16, String(v), "tick", "middle"); });
     el("line", {x1: x(0), x2: x(0), y1: m.t, y2: H - m.b, stroke: "var(--viz-axis)"}, svg);
-    const bars = D.map((d, i) => { const yc = m.t + i * row + row / 2, h = 22, x0 = x(0), x1 = Math.max(x(d.runs), x0 + 4), rr = 4; txt(svg, m.l - 10, yc + 4, names[d.rule] || d.rule, "tick", "end"); const b = el("path", {d: `M${x0},${yc - h / 2}H${x1 - rr}a${rr},${rr} 0 0 1 ${rr},${rr}v${h - 2 * rr}a${rr},${rr} 0 0 1 -${rr},${rr}H${x0}Z`, fill: S1}, svg); txt(svg, x1 + 8, yc + 4, d.runs.toFixed(1), "dlabel"); return b; });
+    const bars = D.map((d, i) => { const yc = m.t + i * row + row / 2, h = 22, x0 = x(0), x1 = Math.max(x(d.runs), x0 + 4), rr = 4; txt(svg, m.l - 10, yc + 4, (W < 640 ? short : names)[d.rule] || d.rule, "tick", "end"); const b = el("path", {d: `M${x0},${yc - h / 2}H${x1 - rr}a${rr},${rr} 0 0 1 ${rr},${rr}v${h - 2 * rr}a${rr},${rr} 0 0 1 -${rr},${rr}H${x0}Z`, fill: S1}, svg); txt(svg, x1 + 8, yc + 4, d.runs.toFixed(1), "dlabel"); return b; });
     let idx = -1;
     const show = i => { if (idx >= 0) bars[idx].setAttribute("fill-opacity", 1); idx = i; bars[i].setAttribute("fill-opacity", 0.8); const r = svg.getBoundingClientRect(), d = D[i]; showTip(r.left + x(d.runs) * r.width / W, r.top + (m.t + i * row) * r.height / H, names[d.rule] || d.rule, [{label: "runs per team-season", value: d.runs.toFixed(1)}, {label: "challenges per team-game", value: d.chal.toFixed(2)}, {label: "overturned", value: d.ot == null ? "" : Math.round(d.ot * 100) + "%"}]); };
     const hide = () => { if (idx >= 0) bars[idx].setAttribute("fill-opacity", 1); idx = -1; hideTip(); };
@@ -711,6 +713,11 @@ function keyNav(svg, n, getIdx, show, hide){ svg.addEventListener("keydown", e =
 
 def ordinal(n: int) -> str:
     return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def article(share: float) -> str:
+    n = round(share * 100)
+    return "an" if n in (8, 11, 18) or 80 <= n <= 89 else "a"
 
 
 def spend_text(data: dict) -> dict:
@@ -732,7 +739,7 @@ def spend_text(data: dict) -> dict:
         f"early, about {pc(g['p_early1'])}. Savant's price asks for {pc(g['p_static_typ'])}. To an average eye that is a pitch that looks "
         f"about {g['in_early2']:.1f} inches off the plate with two tokens and {g['in_early1']:.1f} with one.",
         f"<b>Strike three and ball four are the big stakes.</b> On a 3-2 count with runners on a flip is worth about {g['stake_big']:.1f} runs on average, and early with "
-        f"both tokens a {pc(g['p_big_early2'])} chance is enough.",
+        f"both tokens {article(g['p_big_early2'])} {pc(g['p_big_early2'])} chance is enough.",
         f"<b>In the 9th with your last token, about {pc(g['p_late1'])} is enough.</b> An unused token at the final out is worth nothing, "
         "and a team at zero gets one back if the game goes on.",
     ]
@@ -742,19 +749,21 @@ def spend_text(data: dict) -> dict:
     if g["sharp_sigma"] is not None:
         rules.append(f"<b>These numbers are for league-average eyes.</b> Sharper eyes make a token worth more: with perceptual noise of "
                      f"{g['sharp_sigma']:.1f} inches instead of {f['sigma_league']:.1f}, the first token at first pitch is worth "
-                     f"{g['sharp_tok1']:.2f} runs, above Savant's price, and early in the game the bar moves back toward Savant's.")
+                     f"{g['sharp_tok1']:.2f} runs, just above Savant's price, and early in the game the bar moves back toward Savant's.")
     flat = next((r for r in data["seeds"] if r["belief"] == "flat" and r["seed"] == f["belief"]["seed"]), None)
     revision = ("Revised 2026-10-23. An earlier version of this page valued the first token at "
-                f"{flat['token1_first_pitch']:.2f} runs and said to be stingy early. That came from a belief model in which a challenger "
+                "0.49 runs and said to be stingy early. That came from a belief model in which a challenger "
                 "who felt 90% sure was right about half the time. With beliefs that know how often the umpire is right, the first "
-                f"token is worth {f['token_first_start']:.2f} and the early advice reverses. Revised again in December 2026: calls are now "
+                f"token is worth {f['token_first_start']:.2f} today and the early advice reverses. Revised again in December 2026: calls are now "
                 "priced by runners and outs as well as the count, which moved the first token from 0.15 to 0.17 runs.") if flat and data["season"] == "2026" else ""
     revision = f'<p class="callout">{revision}</p>' if revision else ""
     return {"verdict": verdict, "rules": "".join(f"<li><span>{r}</span></li>" for r in rules), "revision": revision}
 
 
 def fmt_margin(v: float) -> str:
-    return f"&gt;{MARGIN_CAP_IN:.0f}" if v > MARGIN_CAP_IN else f"{v:+.1f}"
+    if abs(v) > MARGIN_CAP_IN:
+        return f"&gt;{MARGIN_CAP_IN:.0f}" if v > 0 else f"&lt;\u2212{MARGIN_CAP_IN:.0f}"
+    return f"{v:+.1f}"
 
 
 def pm(v: float, se: float) -> str:

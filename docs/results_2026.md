@@ -74,7 +74,7 @@ All tables are in `data/processed/`; figures in `docs/figures/`. Sample: 2,429 g
 
 ![challenge judgment curve](figures/psychometric_curve.png)
 
-Hitters faced 65,940 called strikes with a token in hand from four inches inside the zone edge to six outside and challenged 7.1% of them (95 of those pitches lie beyond four inches, and 39 of them were challenged). The umpire was wrong on 18% of those pitches. The league curve rises smoothly from under 1% at four inches inside the zone to about 40% at three and a half inches outside, and then stops rising: 41% of the pitches four to six inches outside were challenged, where the fitted logit says 62%. It is a curve, not a step: at the edge itself hitters challenge only 11 to 14% of true balls. Two strikes shift the criterion by 1.9 logits (strike three is worth challenging), three balls by 0.5, a second token in hand by 0.2, the seventh inning onward by 0.7.
+Hitters faced 65,922 called strikes with a token in hand from four inches inside the zone edge to six outside and challenged 7.1% of them (95 of those pitches lie beyond four inches, and 39 of them were challenged). The umpire was wrong on 18% of those pitches. The league curve rises smoothly from under 1% at four inches inside the zone to about 40% at three and a half inches outside, and then stops rising: 41% of the pitches four to six inches outside were challenged, where the fitted logit says 62%. It is a curve, not a step: at the edge itself hitters challenge only 11 to 14% of true balls. Two strikes shift the criterion by 1.9 logits (strike three is worth challenging), three balls by 0.5, a second token in hand by 0.2, the seventh inning onward by 0.7.
 
 **Direction.** At the same true distance hitters challenge a low called strike about twice as often as a high one (`judgment_curve_direction_mlb_2026.csv`):
 
@@ -82,9 +82,9 @@ Hitters faced 65,940 called strikes with a token in hand from four inches inside
 |---|---|---|---|---|
 | 0 to 1 | 9.5% | 21.4% | 13.5% | 22.2% |
 | 1 to 2 | 17.6% | 29.2% | 20.7% | 34.8% |
-| 2 to 4 | 28.0% | 41.3% | 26.7% | 33.3% |
+| 2 to 4 | 28.1% | 41.3% | 26.7% | 33.3% |
 
-Against the direction-blind pooled logit, direction intercepts add chi-square 360 on 3 df (above −0.28, below +0.54, corner +0.66 logits against a pitch off the side). Direction-by-distance slopes on top add 22 on 3 df (p = 0.00006), under the 33 that BIC charges for three parameters at 65,940 decisions, and the only sizeable one is the corner's (−0.28 per inch on 1,242 pitches); they are left out, and including them changes no reliability figure by more than 0.01 (decision 21).
+Against the direction-blind pooled logit, direction intercepts add chi-square 360 on 3 df (above −0.28, below +0.54, corner +0.66 logits against a pitch off the side). Direction-by-distance slopes on top add 22.5 on 3 df (p = 0.00005), under the 33 that BIC charges for three parameters at 65,922 decisions, and the only sizeable one is the corner's (−0.28 per inch on 1,242 pitches); they are left out, and including them changes no reliability figure by more than 0.01 (decision 21).
 
 | Quantity | Value |
 |---|---|
@@ -105,9 +105,9 @@ Split-half reliability by how often a hitter challenges (`scripts/10_reliability
 | Minimum challenges per half-season | Hitters | Slope reliability | Criterion reliability | Slope, earlier model (hitters) |
 |---|---|---|---|---|
 | none | 300 | 0.27 [0.08, 0.42] | 0.78 [0.72, 0.82] | 0.27 [0.08, 0.42] (300) |
-| 3 | 190 | 0.30 [0.07, 0.48] | 0.75 [0.67, 0.81] | 0.34 [0.13, 0.51] (189) |
+| 3 | 190 | 0.30 [0.07, 0.48] | 0.75 [0.67, 0.81] | 0.34 [0.12, 0.51] (189) |
 | 5 | 119 | 0.23 [0.00, 0.47] | 0.72 [0.60, 0.81] | 0.31 [0.01, 0.52] (119) |
-| 8 | 60 | 0.28 [0.00, 0.57] | 0.67 [0.44, 0.80] | 0.48 [0.11, 0.69] (58) |
+| 8 | 60 | 0.28 [0.00, 0.57] | 0.67 [0.44, 0.80] | 0.47 [0.11, 0.69] (58) |
 | 10 | 29 | 0.63 [0.21, 0.83] | 0.82 [0.61, 0.92] | 0.79 [0.54, 0.90] (28) |
 | 12 | 20 | 0.65 [0.08, 0.86] | 0.81 [0.50, 0.93] | 0.74 [0.31, 0.90] (19) |
 
@@ -185,9 +185,9 @@ Sample: 221 hitters with 60+ decisions, 8+ challenges and 150+ PA. Every number 
 
 | Outcome | Effect per SD of judgment | Robust SE | p | Effect in outcome SDs, disattenuated |
 |---|---|---|---|---|
-| Runs per 100 chase swings | −0.19 | 0.18 | 0.30 | −0.38 |
-| Whiff rate on chases | −0.002 | 0.010 | 0.81 | −0.08 |
-| xwOBA on chase contact | −0.003 | 0.005 | 0.60 | −0.22 |
+| Runs per 100 chase swings | −0.18 | 0.19 | 0.34 | −0.36 |
+| Whiff rate on chases | −0.002 | 0.010 | 0.82 | −0.08 |
+| xwOBA on chase contact | −0.003 | 0.005 | 0.61 | −0.21 |
 | Two-strike contact rate | +0.004 | 0.006 | 0.45 | +0.25 |
 | Strikeout rate | −0.005 | 0.006 | 0.39 | −0.30 |
 | Two-strike chase rate | +0.007 | 0.005 | 0.20 | +0.33 |
@@ -198,21 +198,21 @@ None is distinguishable from zero, and the within-quintile contrasts change sign
 
 | Outcome (15+ challenges, n = 104) | Effect per SD of judgment | Robust SE | p |
 |---|---|---|---|
-| Runs per 100 chase swings | −0.32 | 0.28 | 0.25 |
+| Runs per 100 chase swings | −0.31 | 0.27 | 0.25 |
 | Whiff rate on chases | +0.008 | 0.014 | 0.56 |
-| xwOBA on chase contact | −0.007 | 0.007 | 0.34 |
+| xwOBA on chase contact | −0.007 | 0.007 | 0.35 |
 | Two-strike contact rate | +0.000 | 0.009 | 0.99 |
 | Strikeout rate | +0.004 | 0.009 | 0.70 |
 | Two-strike chase rate | +0.002 | 0.008 | 0.83 |
-| Year-over-year chase change (2025 to 2026, n = 89) | −0.002 | 0.006 | 0.73 |
+| Year-over-year chase change (2025 to 2026, n = 89) | −0.002 | 0.006 | 0.72 |
 
 **Year-over-year chase change is the one positive result, with a caveat.** The row above controls for the 2026 chase rate, which is the endpoint of the change and biases that row toward zero (p = 0.06 on 175 hitters with a 2025 season at 8+ challenges). The clean question is: among hitters with the same 2025 chase rate, do sharper eyes go with a lower 2026 chase rate?
 
 | Sample | n | 2026 chase rate per SD of judgment, holding 2025 chase rate | Robust SE | p |
 |---|---|---|---|---|
 | 8+ challenges | 175 | −0.0114 | 0.0042 | 0.007 |
-| 15+ challenges | 89 | −0.0081 | 0.0058 | 0.16 |
-| 20+ challenges | 56 | −0.0086 | 0.0076 | 0.26 |
+| 15+ challenges | 89 | −0.0082 | 0.0058 | 0.16 |
+| 20+ challenges | 56 | −0.0087 | 0.0076 | 0.26 |
 
 One SD of sharper judgment goes with about one percentage point less chasing than the hitter's 2025 rate predicts, against a year-over-year change SD of 3.5 points. The point estimate is stable across thresholds; only the full sample has the power to call it, and the full sample is where the score is least reliable. It is also one of 27 tests (nine outcomes at three thresholds); a Bonferroni bar would be p < 0.002. Two caveats. Judgment and the 2026 chase rate are measured in the same season, so a common cause (a hitter who simply saw the ball better in 2026) is not excluded; the pre-registered version uses 2026 judgment to predict the 2027 change. And the rulebook chase rate rose league-wide from 28.4% to 30.6% because the 2026 zone bounds in the Statcast feed are the fixed ABS bounds rather than stance-based; the shift is absorbed by the intercept but the levels are not comparable across years.
 
@@ -276,6 +276,6 @@ The token-value guidance that follows it rests on the calibrated belief model an
 - Per-hitter margins use each hitter's own σ from a slope with reliability near 0.3 at eight challenges; they are mostly the prior for infrequent challengers.
 - The per-hitter eyes score does not reach a reliability of 0.5 at the low end of its interval at any volume one season gives, under the direction-aware model. It is useful pooled across hitters (the test) and as a range per hitter, not as a per-hitter label.
 - The challenge rate stops rising beyond about three and a half inches outside (41% at four to six inches against 62% from the logit). A psychometric function with an upper asymptote fits the pooled data better (log-likelihood up by 46 for one parameter, ceiling about 0.63); the slope is still a logistic slope and partly reflects that ceiling. Hitters let a third or more of obvious misses go for reasons other than perception (game state, the last token), which a per-hitter lapse rate would model.
-- Direction enters as intercept shifts only. The direction-by-distance slopes are significant (chi-square 22 on 3 df) but do not pay their BIC price; the corner's is the only sizeable one.
+- Direction enters as intercept shifts only. The direction-by-distance slopes are significant (chi-square 22.5 on 3 df) but do not pay their BIC price; the corner's is the only sizeable one.
 - The invisible ABS box sits inside the umpire's traditional zone, especially at the top, so a hitter deciding on a high strike is partly deciding where the box is. The above intercept absorbs the league-wide part of that; a hitter-specific calibration error about the top of the box would still look like shallower eyes.
 - Split-half reliability compares a learning period (challenge rates on true balls rose from March to June) with a settled one, and requiring a minimum in both halves selects on stability, so the reliability figures carry more uncertainty than their intervals show.

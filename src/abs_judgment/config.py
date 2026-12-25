@@ -11,8 +11,9 @@ RAW_STATSAPI = RAW / "statsapi"
 RAW_STATCAST = RAW / "statcast"
 RAW_STATCAST_POST = RAW / "statcast_post"
 RAW_SAVANT = RAW / "savant"
+RAW_COLLEGE = RAW / "statsapi_college"
 
-for _d in (RAW_STATSAPI, RAW_STATCAST, RAW_STATCAST_POST, RAW_SAVANT, PROCESSED):
+for _d in (RAW_STATSAPI, RAW_STATCAST, RAW_STATCAST_POST, RAW_SAVANT, RAW_COLLEGE, PROCESSED):
     _d.mkdir(parents=True, exist_ok=True)
 
 # Verified from https://statsapi.mlb.com/api/v1/seasons?sportId=1&season=2026
@@ -34,8 +35,12 @@ POSTSEASON = {
 
 MLB_SPORT_ID = 1
 AAA_SPORT_ID = 11
+COLLEGE_SPORT_ID = 22
 
 # ABS rules as observed in 2026 MLB feeds. Starting tokens per team per game.
 TOKENS_PER_GAME = 2
+# 2027 NCAA experimental rule as reported by Baseball America: three per team, kept on a win,
+# one in each extra inning for a team that starts it with none.
+COLLEGE_TOKENS_PER_GAME = 3
 
 USER_AGENT = "abs-judgment-research/0.1 (personal research; contact via GitHub)"

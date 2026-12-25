@@ -98,11 +98,11 @@ def _coords(pd_: dict) -> dict:
     }
 
 
-def extract_game(feed: dict) -> tuple[list[dict], list[dict], dict]:
+def extract_game(feed: dict, tokens_per_game: int = TOKENS_PER_GAME) -> tuple[list[dict], list[dict], dict]:
     """Return (pitch_rows, challenge_rows, game_summary).
 
     Token state is reconstructed chronologically under the observed rule:
-    two per team per game, retained on an overturn, lost on a confirmation.
+    tokens_per_game per team (two in MLB), retained on an overturn, lost on a confirmation.
     A second column records the state under the candidate extra-innings
     rule (a team at zero is topped up to one at the start of each extra
     inning). Full-season ledger reconciliation decides between them.
@@ -115,9 +115,9 @@ def extract_game(feed: dict) -> tuple[list[dict], list[dict], dict]:
     away = gd["teams"]["away"]["id"]
     venue_id = gd.get("venue", {}).get("id")
 
-    tokens = {home: TOKENS_PER_GAME, away: TOKENS_PER_GAME}          # rule A: no reset (ledger accounting)
-    tokens_b = {home: TOKENS_PER_GAME, away: TOKENS_PER_GAME}        # rule B: top-up to 1 at the start of EACH extra inning
-    tokens_c = {home: TOKENS_PER_GAME, away: TOKENS_PER_GAME}        # rule C: top-up to 1 ONCE, at the start of the 10th
+    tokens = {home: tokens_per_game, away: tokens_per_game}          # rule A: no reset (ledger accounting)
+    tokens_b = {home: tokens_per_game, away: tokens_per_game}        # rule B: top-up to 1 at the start of EACH extra inning
+    tokens_c = {home: tokens_per_game, away: tokens_per_game}        # rule C: top-up to 1 ONCE, at the start of the 10th
     last_inning_seen_b = 0
 
     pitches: list[dict] = []

@@ -285,15 +285,17 @@ def dynamic_threshold(V: np.ndarray, k: int, t: int, stake: float, Vx: np.ndarra
 
 
 def simulate_policy(opps: pd.DataFrame, rule: str, V: np.ndarray | None = None, slots: int = SLOTS_PER_HALF,
-                    token_runs: float = 0.2, extras_topup: bool = True, Vx: np.ndarray | None = None) -> dict:
+                    token_runs: float = 0.2, extras_topup: bool = True, Vx: np.ndarray | None = None,
+                    start_tokens: int = 2) -> dict:
     """Play every game forward with a challenge rule, tracking tokens.
 
     opps must be sorted by game and pitch order (each game's rows contiguous) and
     carry: game_pk, home_id, away_id, team (the side that could challenge), inning,
     half, p (subjective overturn probability from the perceived edge), true_flip
     (ABS would flip), stake (runs). rule in {"static", "dynamic", "oracle"}. The
-    token rule is the DP's: two tokens, kept on a win, and a top-up to one at the
-    start of every extra inning for a team at zero (extras_topup). The dynamic
+    token rule is the DP's: start_tokens (two in MLB, three in the 2027 college rule),
+    kept on a win, and a top-up to one at the start of every extra inning for a team
+    at zero (extras_topup). The dynamic
     rule prices the token at the start of the half-inning, from Vx in extras.
 
     Returns realized runs, challenges, overturns, per-team-game rates, and
@@ -308,7 +310,7 @@ def simulate_policy(opps: pd.DataFrame, rule: str, V: np.ndarray | None = None, 
     stake = opps.stake.to_numpy(float)
     p = opps.p.to_numpy(float) if rule != "oracle" else None
     if rule == "static":
-        thr = np.broadcast_to(token_runs / (token_runs + stake), (3, len(opps)))
+        thr = np.broadcast_to(token_runs / (token_runs + stake), (start_tokens + 1, len(opps)))
     elif rule == "dynamic":
         t = ((inning - 1) * 2 + (opps.half.to_numpy() == "bottom")) * slots
         thr = np.ones((V.shape[0], len(opps)))
@@ -318,7 +320,7 @@ def simulate_policy(opps: pd.DataFrame, rule: str, V: np.ndarray | None = None, 
             thr[k] = np.where(den > 0, dv / np.where(den > 0, den, 1.0), 1.0)
     elif rule != "oracle":
         raise ValueError(rule)
-    k_cap = V.shape[0] - 1 if rule == "dynamic" else 2
+    k_cap = V.shape[0] - 1 if rule == "dynamic" else start_tokens
 
     starts = np.flatnonzero(np.r_[True, gk[1:] != gk[:-1]])
     ends = np.r_[starts[1:], len(gk)]
@@ -326,7 +328,7 @@ def simulate_policy(opps: pd.DataFrame, rule: str, V: np.ndarray | None = None, 
     g_chal = np.zeros(len(starts), dtype=np.int64)
     g_flip = np.zeros(len(starts), dtype=np.int64)
     for gi, (a0, a1) in enumerate(zip(starts, ends)):
-        tok_home, tok_away = 2, 2
+        tok_home, tok_away = start_tokens, start_tokens
         last_inning = 0
         runs, n_chal, n_flip = 0.0, 0, 0
         h_id = home[a0]

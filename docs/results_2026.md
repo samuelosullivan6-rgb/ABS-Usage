@@ -34,6 +34,9 @@ scripts/07_eyes_vs_approach.py                        # the test (rerun with --m
 scripts/09_figures.py                                 # README figures
 scripts/10_reliability_checks.py                      # split-half reliability with intervals, by model, window and volume
 scripts/11_club_brief.py                              # the club brief
+scripts/12 to 14                                      # postseason comparison and figures
+scripts/15 to 17                                      # ACC tables, analysis and figures
+scripts/18_challenge_guide.py                         # the numbers in the draft challenge guide
 ```
 
 Setup:
@@ -52,7 +55,10 @@ Raw data lives in `data/raw/` (gitignored, about 2 GB), processed tables in `dat
 | `zone.py` | Mid-plate trajectory solve, signed edge distance, ABS strike rule; tested against Savant's embedded challenge table |
 | `savant.py` | Daily Statcast CSV pulls, ABS leaderboard CSV |
 | `judgment.py` | Hierarchical logit of challenge on true edge distance, net of the side of the box the pitch missed on: random slope is perceptual sharpness, random intercept is the criterion; empirical-Bayes shrinkage under a full-covariance prior; direction likelihood-ratio tests; split-half reliability with intervals; signal-detection d-prime alongside |
-| `policy.py` | Stake table from Statcast run values, calibrated and flat-prior beliefs, token value by backward induction with an extra-innings continuation, game-by-game policy simulation with paired standard errors |
+| `policy.py` | Stake table by count, outs and bases (`winvalue.py`), calibrated and flat-prior beliefs, token value by backward induction with an extra-innings continuation, game-by-game policy simulation with paired standard errors |
+| `winvalue.py` | Run value and win probability of a called pitch by count, outs, bases, half-inning and score |
+| `guide.py` | How sure to be before challenging, by situation, in win probability; plays any rule forward |
+| `college.py` | ACC and Division II tables from the college feeds |
 | `chase.py` | Hitter-season chase and two-strike outcomes against the true ABS zone, plus a rulebook-zone chase rate for cross-season comparison |
 | `models.py` | The pooled-covariate regressions with chase-rate quintile controls, stratified contrasts, hitter bootstrap, split-half reliability |
 
@@ -111,53 +117,59 @@ The earlier model is the one published before 2026-10-23: no direction, a diagon
 
 ![token value](figures/token_value.png)
 
-Opportunities (taken pitches within three inches of the edge, both sides) arrive 1.34 times per team-half-inning played and the umpire misses 20% of them. The league judgment slope implies perceptual noise of about 2.7 inches (an upper bound, decision 9; 2.63 before the direction-aware refit, 2.71 after). A simulated challenger perceives the true edge plus that noise and believes the call will flip with the calibrated probability P(flip | perceived edge), a logit fit on the opportunities with the same noise draw (decision 17). That belief knows the umpire is right on four near-edge calls in five; in every quintile it is within 0.3 points of the true flip rate.
+Opportunities (taken pitches within three inches of the edge, both sides) arrive 1.34 times per team-half-inning played and the umpire misses 20% of them. A call is priced by count, outs and bases from the season's own run distributions (decision 24, December 2026; the tables below were rerun with it). The league judgment slope implies perceptual noise of about 2.7 inches (an upper bound, decision 9; 2.63 before the direction-aware refit, 2.71 after). A simulated challenger perceives the true edge plus that noise and believes the call will flip with the calibrated probability P(flip | perceived edge), a logit fit on the opportunities with the same noise draw (decision 17). That belief knows the umpire is right on four near-edge calls in five; in every quintile it is within 0.2 points of the true flip rate.
 
 Pricing a token by backward induction, with extra innings as a continuation value (decision 18):
 
 | State | First token | Second token |
 |---|---|---|
-| Start of game | 0.15 runs | 0.09 runs |
-| Start of 5th | 0.11 | 0.07 |
-| Start of 9th | 0.04 | 0.02 |
-| Start of an extra inning (given the game is in one) | 0.04 | 0.02 |
+| Start of game | 0.17 runs | 0.10 runs |
+| Start of 5th | 0.12 | 0.07 |
+| Start of 9th | 0.05 | 0.02 |
+| Start of an extra inning (given the game is in one) | 0.05 | 0.02 |
 
-At league-average eyes a token is worth less than Savant's flat 0.20 at every moment of the game, so Savant's breakeven rule is too stingy throughout, and more so late. The direction depends on the noise level (table below): with noise below about 1.8 inches the first token at first pitch is worth more than 0.20.
+At league-average eyes a token is worth less than Savant's flat 0.20 at every moment of the game, so Savant's breakeven rule is too stingy, and more so late. Early in the game the direction depends on the noise level (table below): with noise below about 2.05 inches the first token at first pitch is worth more than 0.20.
 
 Playing every game forward with each rule, deciding on a perceived edge and scoring on the true ABS outcome (runs per team per 162 games; differences paired by game over 2,429 games, plus or minus one standard error; noise draw 0):
 
 | Rule | Eyes | Challenges per team-game | Overturned | Runs per team per 162 | vs static | vs observed |
 |---|---|---|---|---|---|---|
-| Static (Savant breakeven) | simulated | 0.71 | 52.9% | 18.2 | | −14.7 ± 0.6 |
-| Dynamic (this repo) | simulated | 2.80 | 40.2% | 37.8 | +19.6 ± 0.5 | +4.9 ± 0.7 |
-| Observed behavior | real players | 2.04 | 54.1% | 32.9 | +14.7 ± 0.6 | |
-| Oracle (perfect eyes) | perfect | 4.81 | 100% | 111.1 | +92.9 ± 0.8 | +78.2 ± 0.8 |
+| Static (Savant breakeven) | simulated | 0.83 | 50.9% | 25.4 | | −9.1 ± 0.7 |
+| One price all game (0.07) | simulated | 2.60 | 40.2% | 39.8 | +14.4 ± 0.7 | +5.2 ± 0.8 |
+| Dynamic (this repo) | simulated | 2.70 | 39.8% | 42.4 | +17.0 ± 0.6 | +7.9 ± 0.8 |
+| Observed behavior | real players | 2.04 | 54.1% | 34.5 | +9.1 ± 0.7 | |
+| Oracle (perfect eyes) | perfect | 4.81 | 100% | 112.6 | +87.2 ± 0.9 | +78.1 ± 0.9 |
 
-Across noise draws 0, 1 and 2, dynamic minus static is +19.6, +19.9 and +20.1 (SE 0.5 each) and dynamic minus observed +4.9, +5.2 and +5.8 (SE 0.7 each). These are at σ = 2.71 inches, from the direction-aware judgment refit; at the earlier 2.63 they were +19.2 and +5.5.
+The single price is chosen on half the games and scored on the other half, both ways (`policy_flat_price_mlb_2026.csv` has every price). It gets 14.4 of the dynamic rule's 17.0 runs, so most of the gain over Savant's rule is a cheaper token and about 2.6 ± 0.5 runs is timing.
 
-**The observed row is not the same eyes.** Static and dynamic share the simulated league-average Gaussian noise. Observed is real players with their own eyes, who overturned 54% of 2.04 challenges a game. The noise model cannot produce that: under calibrated beliefs only 2,085 of 115,389 opportunities carry p above 0.6, yet players won 5,352 challenges. Real players hold information the noise model lacks, so the gap between either simulated rule and observed is not a property of the rule. The comparison the model supports is static against dynamic.
+Across noise draws 0, 1 and 2, dynamic minus static is +17.0, +17.8 and +16.9 (SE 0.6 each) and dynamic minus observed +7.9, +7.1 and +6.8 (SE 0.7 to 0.8). These are at σ = 2.71 inches.
 
-The dynamic rule is worth about 20 runs per team-season over Savant's static rule with the same simulated eyes, because the static rule's 0.20 price makes a league-average challenger wait for a 51% chance on a typical pitch, which that challenger rarely has, so it challenges 0.71 times a game. The gap between any rule and the oracle is the value of perception, which is where the per-player layer lives: `policy_hitter_thresholds_mlb_2026.csv` states, for each hitter, how far off the plate a pitch must look before spending the last token at the median stake. Sharpest hitters need about 2.3 inches in the first inning; the median hitter 4.9; for 27% of rated hitters the margin is beyond six inches, which in practice means not to spend the last token early on a median-stakes pitch. In the ninth the median is 1.2 inches. These margins rest on a slope whose split-half reliability is 0.28 [0.00, 0.57] at eight challenges per half and should be read to the nearest inch.
+**The observed row is not the same eyes.** Static and dynamic share the simulated league-average Gaussian noise. Observed is real players with their own eyes, who overturned 54% of 2.04 challenges a game. At 2.71 inches the noise model does not produce that: under calibrated beliefs only 2,243 of 115,358 opportunities carry p above 0.6, yet players won 5,352 challenges. Real players hold information the noise model lacks, so the gap between either simulated rule and observed is not a property of the rule. The comparison the model supports is static against dynamic.
+
+The dynamic rule is worth about 17 runs per team-season over Savant's static rule with the same simulated eyes, because the 0.20 price makes a league-average challenger wait for a 58% chance on an average close call, which that challenger rarely has, so it challenges 0.83 times a game. The gap between any rule and the oracle is the value of perception, which is where the per-player layer lives: `policy_hitter_thresholds_mlb_2026.csv` states, for each hitter, how far off the plate a pitch must look before spending the last token at the median stake. Sharpest hitters need about 2.6 inches in the first inning; the median hitter 5.2; for 34% of rated hitters the margin is beyond six inches, which in practice means not to spend the last token early on a median-stakes pitch. In the ninth the median is 1.4 inches. These margins rest on a slope whose split-half reliability is 0.28 [0.00, 0.57] at eight challenges per half and should be read to the nearest inch.
 
 **What changed on 2026-10-23.** The first version used the flat-prior belief Φ(perceived edge / σ), which ignores how often the umpire is right; a simulated p of 0.8 to 1.0 flipped 49% of the time. `scripts/06_policy.py --flat-prior` reproduces it (to `*_flatprior` files), and every run prints both:
 
 | Belief | First token, first pitch | Static: chal / overturned / runs | Dynamic: chal / overturned / runs | Dynamic − static | Dynamic − observed |
 |---|---|---|---|---|---|
-| Calibrated (current) | 0.147 | 0.71 / 52.9% / 18.2 | 2.80 / 40.2% / 37.8 | +19.6 ± 0.5 | +4.9 ± 0.7 |
-| Flat prior (before) | 0.493 | 3.09 / 38.9% / 32.0 | 3.22 / 40.0% / 34.7 | +2.7 ± 0.3 | +1.8 ± 0.7 |
+| Calibrated (current) | 0.168 | 0.83 / 50.9% / 25.4 | 2.70 / 39.8% / 42.4 | +17.0 ± 0.6 | +7.9 ± 0.8 |
+| Flat prior (before) | 0.530 | 3.05 / 39.2% / 34.7 | 3.19 / 40.2% / 38.1 | +3.4 ± 0.4 | +3.6 ± 0.8 |
 
-Both rows are at σ = 2.71 inches. The previously published flat-prior figures (0.487, +2.65, +2.34) differ from the second row because the DP now models extra innings, the arrival rate is per half-inning played rather than per scheduled half-inning, and σ comes from the direction-aware judgment fit. The advice reverses: the old table said to be stingy early and aggressive late; with coherent beliefs a token is worth less than Savant's price all game.
+Both rows are at σ = 2.71 inches. The previously published flat-prior figures (0.487, +2.65, +2.34) differ from the second row because the run values were rebuilt, the DP now models extra innings, the arrival rate is per half-inning played rather than per scheduled half-inning, and σ comes from the direction-aware judgment fit. The advice reverses: the old table said to be stingy early and aggressive late; with coherent beliefs a token is worth less than Savant's price all game.
 
 **Sensitivity to the noise level** (noise draw 0; `policy_sigma_mlb_2026.csv`):
 
 | Noise σ (in) | Calibrated: first token | Static runs | Dynamic runs | Dynamic − static | Flat prior: first token | Dynamic − static |
 |---|---|---|---|---|---|---|
-| 1.0 | 0.318 | 60.9 | 69.8 | +9.0 ± 0.4 | 0.458 | +2.2 ± 0.4 |
-| 1.5 | 0.232 | 41.4 | 55.0 | +13.6 ± 0.5 | 0.457 | +1.9 ± 0.4 |
-| 2.0 | 0.183 | 28.5 | 45.4 | +16.9 ± 0.5 | 0.470 | +2.7 ± 0.4 |
-| 2.71 (league) | 0.147 | 18.2 | 37.8 | +19.6 ± 0.5 | 0.493 | +2.7 ± 0.3 |
-| 3.5 | 0.128 | 12.0 | 33.6 | +21.6 ± 0.6 | 0.514 | +3.0 ± 0.3 |
-| 4.5 | 0.115 | 8.6 | 31.2 | +22.5 ± 0.6 | 0.535 | +2.4 ± 0.3 |
+| 1.0 | 0.335 | 64.0 | 72.3 | +8.3 ± 0.4 | 0.484 | +1.7 ± 0.4 |
+| 1.5 | 0.251 | 46.8 | 58.1 | +11.4 ± 0.5 | 0.488 | +2.8 ± 0.4 |
+| 2.0 | 0.203 | 35.0 | 49.5 | +14.5 ± 0.5 | 0.505 | +3.1 ± 0.4 |
+| 2.35 (matches real win rates*) | 0.183 | 29.6 | 45.3 | +15.7 ± 0.6 | 0.518 | +3.2 ± 0.4 |
+| 2.71 (league) | 0.168 | 25.4 | 42.4 | +17.0 ± 0.6 | 0.530 | +3.4 ± 0.4 |
+| 3.5 | 0.148 | 18.9 | 38.1 | +19.2 ± 0.6 | 0.553 | +3.5 ± 0.4 |
+| 4.5 | 0.135 | 14.5 | 35.6 | +21.0 ± 0.7 | 0.574 | +3.4 ± 0.4 |
+
+\* At 2.35 inches, model eyes that challenge as often as teams did, spot by spot, win 54% of the time, as real players did; at 2.71 they win 50% (`scripts/18_challenge_guide.py`). The dynamic rule challenges more than those copying eyes and wins less often than they do at every noise level tested.
 
 Under the flat prior the conclusion was insensitive to σ and entirely driven by the belief model. Under calibrated beliefs σ matters: the sharper the eyes, the more a token is worth and the smaller the gain from dynamic pricing, because Savant's 0.20 is then close to right early in the game.
 
@@ -244,11 +256,11 @@ Part one is for the dugout: when to spend a token (thresholds by inning, tokens 
 
 Part one of the brief opens with facts that need no model, counted from the feeds with every pitch's true location (`first_actions` in `scripts/11_club_brief.py`). "Runs left" prices each unchallenged umpire miss at its stake: an upper bound, since no one can see every miss, but the same yardstick for every team.
 
-- Batters challenged 19% of the 11,992 true balls called strikes while they held a token, leaving about 40 runs per team-season; catchers challenged 32% of 10,444 true strikes called balls, leaving 32. Teams ranged from 12% to 26% of their hitters' misses challenged.
+- Batters challenged 19% of the 11,988 true balls called strikes while they held a token, leaving about 40 runs per team-season; catchers challenged 32% of 10,443 true strikes called balls, leaving 32. Teams ranged from 12% to 26% of their hitters' misses challenged.
 - The high strike is the one to challenge. Umpires call strikes on 49% of takes in the first inch above the ABS box, against 40% off the side and 40% below it, and hitters challenge only 15% of high misses against 26% of low ones. The box's top sits below the zone umpires call.
-- Strike three on a true ball went unchallenged 0.14 times per team-game with a token in hand (688 in the season, 7.3 runs per team-season).
+- Strike three on a true ball went unchallenged 0.14 times per team-game with a token in hand (687 in the season, 7.0 runs per team-season).
 - Of the 2,438 batter challenges that lost, the median was 1.2 inches inside the zone, and 36% were low pitches against 25% of all decisions: hitters over-challenge low and under-challenge high.
-- Hitters challenged 15% of misses in the first inch outside the box, 23% in the second and 31% beyond, leaving 25, 11 and 4 runs per team-season; the second inch is where knowing the box pays most.
+- Hitters challenged 15% of misses in the first inch outside the box, 23% in the second and 31% beyond, leaving 25, 10 and 4 runs per team-season; the second inch is where knowing the box pays most.
 
 The token-value guidance that follows it rests on the calibrated belief model and a noise level that is an upper bound (see the sensitivity table), so a club should act on the facts above first and read the thresholds as the direction of the correction, not its size.
 
@@ -259,7 +271,7 @@ The token-value guidance that follows it rests on the calibrated belief model an
 - The 2025 Triple-A feed has the same challenge structure but omits the initiating player.
 - The Statcast join covers Statcast-equipped parks only; the feed geometry covers every pitch.
 - The policy simulation gives every challenger league-average Gaussian eyes. Real players do better than that model on the challenges they make (54% overturned), so the observed row is context, not a comparison of rules.
-- Under calibrated beliefs the token's value depends on the noise level σ, and σ = 1.7 / slope is an upper bound. If the true league noise is below about 1.8 inches, the first token early is worth more than Savant's 0.20 and the early-game advice moves back toward Savant's rule.
+- Under calibrated beliefs the token's value depends on the noise level σ, and σ = 1.7 / slope is an upper bound. If the true league noise is below about 2.05 inches, the first token early is worth more than Savant's 0.20 and the early-game advice moves back toward Savant's rule.
 - The DP prices the token at the start of each half-inning, plays all 18 half-innings in every game, and treats run stakes as independent of the score. Run units, not win probability.
 - Per-hitter margins use each hitter's own σ from a slope with reliability near 0.3 at eight challenges; they are mostly the prior for infrequent challengers.
 - The per-hitter eyes score does not reach a reliability of 0.5 at the low end of its interval at any volume one season gives, under the direction-aware model. It is useful pooled across hitters (the test) and as a range per hitter, not as a per-hitter label.

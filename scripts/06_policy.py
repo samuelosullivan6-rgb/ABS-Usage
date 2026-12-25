@@ -10,6 +10,7 @@ Outputs (data/processed/):
   policy_belief_<label>.json           belief model, sigma, calibrated logit and its sigma grid, extras rates
   policy_seeds_<label>.csv             both belief models at every seed
   policy_sigma_<label>.csv             sigma sensitivity under both belief models
+  policy_flat_price_<label>.csv        one price for every token all game, by price
   stakes_<label>.csv
 With --flat-prior the first five are written with a _flatprior suffix and the
 main files are left alone; that reproduces the pre-2026-10-23 belief model.
@@ -50,10 +51,11 @@ from abs_judgment.policy import (  # noqa: E402
 
 NEAR_EDGE_IN = 3.0
 LOGIT_TO_PROBIT = 1.7
-SIGMA_GRID = (1.0, 1.5, 2.0, None, 3.5, 4.5)  # None = the league sigma from the judgment model
+SIGMA_GRID = (1.0, 1.5, 2.0, 2.35, None, 3.5, 4.5)  # None = the league sigma; 2.35 matches real win rates (script 18)
 BELIEF_GRID_SIGMAS = np.round(np.arange(0.5, 12.01, 0.25), 2)
 THRESHOLD_HALVES = (1, 7, 9, 17)  # start of the 1st, 4th, 5th and 9th (top halves)
 BELIEFS = ("calibrated", "flat")
+FLAT_PRICES = np.round(np.arange(0.02, 0.205, 0.01), 2)
 
 
 def run_model(opp: pd.DataFrame, belief: str, sigma: float, seed: int, lam: float, p_extras: float, rho: float,
@@ -79,6 +81,22 @@ def calibration_quintiles(o: pd.DataFrame) -> list[dict]:
     """Mean simulated p and true flip rate in quintiles of p."""
     q = o.groupby(pd.qcut(o.p, 5), observed=True).agg(mean_p=("p", "mean"), flip_rate=("true_flip", "mean"), n=("p", "size"))
     return [{k: (int(v) if k == "n" else round(float(v), 4)) for k, v in r.items()} for r in q.to_dict("records")]
+
+
+def flat_price(o: pd.DataFrame, topup: bool) -> tuple[pd.DataFrame, dict, float]:
+    """One token price for the whole game: how much of the dynamic rule's gain is the price level
+    and how much the timing. The price is chosen on half the games and scored on the other half,
+    both ways, so the rule is not credited with fitting its own games."""
+    runs = {float(p): simulate_policy(o, "static", token_runs=p, extras_topup=topup) for p in FLAT_PRICES}
+    table = pd.DataFrame([{"price": p, **{k: v for k, v in r.items() if k != "per_game"}} for p, r in runs.items()])
+    pg = pd.concat({p: r["per_game"].set_index("game_pk").runs for p, r in runs.items()}, axis=1)
+    half = np.random.default_rng(0).permutation(len(pg)) % 2 == 0
+    parts, chosen = [], []
+    for test in (half, ~half):
+        best = pg[~test].sum().idxmax()
+        chosen.append(best)
+        parts.append(runs[best]["per_game"].loc[test])
+    return table, summarize_rule("flat_price", pd.concat(parts, ignore_index=True)), float(np.mean(chosen))
 
 
 def summary_row(m: dict, obs_pg: pd.DataFrame) -> dict:
@@ -188,16 +206,24 @@ def main() -> None:
     rows = []
     for r in ("static", "dynamic", "oracle"):
         rows.append(M["sims"][r])
+    flat_table, flat_rule, flat_p = flat_price(M["opp"], p_extras > 0)
+    if not a.flat_prior:
+        flat_table.to_csv(PROCESSED / f"policy_flat_price_{a.label}.csv", index=False)
+    rows.append(flat_rule)
     rows.append(observed)
     sim = pd.DataFrame([{k: v for k, v in r.items() if k != "per_game"} for r in rows])
-    for ref, pg in (("static", M["sims"]["static"]["per_game"]), ("observed", obs_pg)):
+    for ref, pg in (("static", M["sims"]["static"]["per_game"]), ("flat_price", flat_rule["per_game"]), ("observed", obs_pg)):
         diffs = [paired_difference(r["per_game"], pg) for r in rows]
         sim[f"minus_{ref}"] = [d[0] for d in diffs]
         sim[f"minus_{ref}_se"] = [d[1] for d in diffs]
-    sim["belief"] = [primary] * 3 + ["real players"]
-    sim["sigma"] = [sigma] * 3 + [np.nan]
-    sim["seed"] = [a.seed] * 3 + [np.nan]
+    sim["belief"] = [primary] * 4 + ["real players"]
+    sim["sigma"] = [sigma] * 4 + [np.nan]
+    sim["seed"] = [a.seed] * 4 + [np.nan]
     sim.to_csv(PROCESSED / f"policy_simulation_{a.label}{sfx}.csv", index=False)
+    print("\nrules, runs per team per 162 (flat_price: one price all game, "
+          f"{flat_p:.3f}, chosen on the other half of the games)")
+    print(sim[["rule", "challenges_per_team_game", "overturn_rate", "runs_per_team_162", "minus_static", "minus_static_se",
+               "minus_flat_price", "minus_flat_price_se"]].to_string(index=False, float_format=lambda x: f"{x:.3f}"))
 
     # ---- seeds: both belief models ----------------------------------------------
     seed_rows = []
@@ -244,6 +270,7 @@ def main() -> None:
             "lambda_per_team_half": lam, "p_extras": p_extras, "rho_extra_inning": rho,
             "n_games": n_games, "n_extras_games": n_extras, "n_opportunities": len(opp),
             "umpire_wrong_share": float(opp.true_flip.mean()), "n_p_above_0_6": int((M["opp"].p > 0.6).sum()),
+            "stake_mean": float(opp.stake.mean()), "stake_median": float(opp.stake.median()), "flat_price": flat_p,
             "calibration_quintiles": calibration_quintiles(M["opp"]),
             "grid": grid.round(6).to_dict("list")}
     with open(PROCESSED / f"policy_belief_{a.label}{sfx}.json", "w") as f:

@@ -44,29 +44,26 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
+from .winvalue import STATES, CallValue
+
 HALF_INNINGS = 18
 SLOTS_PER_HALF = 8
 
 
 # --------------------------------------------------------------------------- #
-# Stakes: run value of flipping a call, from Statcast's own delta_run_exp
+# Stakes: run value of flipping a call, by count, outs and bases
 # --------------------------------------------------------------------------- #
 def stake_table(pt: pd.DataFrame) -> pd.DataFrame:
-    """E[delta_run_exp | called ball, state] - E[delta_run_exp | called strike, state],
-    by (balls, strikes, outs, base_state), with coarser fallbacks."""
-    d = pt[pt.is_take & pt.delta_run_exp.notna() & pt.description.isin(["ball", "called_strike", "blocked_ball"])].copy()
-    d["is_ball_call"] = d.description.isin(["ball", "blocked_ball"])
+    """Runs a ball is worth over a strike, by (balls, strikes, outs, base_state), from the
+    season's own run distributions (winvalue.CallValue, decision 24). n is the called pitches
+    seen in the state; every state has a value, so none falls back to a coarser cell."""
+    model = CallValue(pt)
     keys = ["balls_before", "strikes_before", "outs_before", "base_state"]
-    g = d.groupby(keys + ["is_ball_call"]).delta_run_exp.agg(["mean", "size"]).unstack("is_ball_call")
-    full = pd.DataFrame({
-        "stake": g[("mean", True)] - g[("mean", False)],
-        "n": g[("size", True)].fillna(0) + g[("size", False)].fillna(0),
-    }).reset_index()
-    g2 = d.groupby(["balls_before", "strikes_before", "outs_before", "is_ball_call"]).delta_run_exp.mean().unstack()
-    coarse = (g2[True] - g2[False]).rename("stake_coarse").reset_index()
-    full = full.merge(coarse, on=["balls_before", "strikes_before", "outs_before"], how="left")
-    full["stake"] = np.where(full.n >= 200, full.stake, full.stake_coarse)
-    return full[keys + ["stake", "n"]]
+    st = pd.DataFrame(STATES, columns=keys)
+    st["stake"] = [model.runs(*t) for t in STATES]
+    called = pt[pt.is_take & pt.description.isin(["ball", "called_strike", "blocked_ball"])]
+    n = called.groupby(keys).size().rename("n").reset_index()
+    return st.merge(n, on=keys, how="left").fillna({"n": 0})
 
 
 def attach_stakes(df: pd.DataFrame, st: pd.DataFrame) -> pd.Series:

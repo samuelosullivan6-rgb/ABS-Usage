@@ -24,7 +24,7 @@ from abs_judgment.judgment import EDGE_WINDOW_IN, build_decision_table, eyes_lab
 from abs_judgment.policy import attach_stakes, interp_belief, perceived_margin  # noqa: E402
 
 LOGIT_TO_PROBIT = 1.7
-STAKES = [("0-0 count, bases empty", 0.05), ("typical pitch", 0.19), ("3-2 count, runners on", 0.50)]
+STAKE_NAMES = ("0-0 count, bases empty", "average close call", "3-2 count, runners on")
 BANDS = [("1st to 3rd", 1), ("4th to 6th", 7), ("7th and 8th", 13), ("9th", 17)]
 MARGIN_CAP_IN = 6.0  # margins beyond this are shown as ">6": no pitch looks that far off often enough to matter
 EYES_SHOW_MIN = 8  # below this many challenges the slope is mostly the prior and the criterion; no eyes range is shown
@@ -136,6 +136,13 @@ def build_data(label: str) -> dict:
 
     sigma_league = belief["sigma_league"]
 
+    # what a call is worth in the three columns of the dugout table: means over calls within 3 inches of the edge
+    near = pt[(pt.orig_called_strike | pt.orig_called_ball) & (pt.abs_edge_in.abs() <= 3)]
+    worth = pd.Series(np.abs(attach_stakes(near, pd.read_csv(PROCESSED / f"stakes_{label}.csv"))), index=near.index)
+    stakes = list(zip(STAKE_NAMES, (
+        float(worth[(near.balls_before == 0) & (near.strikes_before == 0) & (near.base_state == 0)].mean()), float(worth.mean()),
+        float(worth[(near.balls_before == 3) & (near.strikes_before == 2) & (near.base_state > 0)].mean()))))
+
     # ---- dugout table: how sure you need to be, by inning band, tokens held and stake
     def dv(h: int, k: int) -> float:
         return float(tv[(tv.half_inning == h) & (tv.tokens == k)].token_value.iloc[0])
@@ -144,7 +151,7 @@ def build_data(label: str) -> dict:
     for band, h in BANDS:
         for k in (2, 1):
             row = {"band": band, "tokens": k}
-            for name, s in STAKES:
+            for name, s in stakes:
                 d = dv(h, k)
                 p = d / (s + d)
                 row[f"p_{name}"] = round(p * 100)
@@ -168,7 +175,7 @@ def build_data(label: str) -> dict:
     H["chase_pct"] = pct_rank(H[H.pa >= 150].chase_rate, H.chase_rate)
     H["sigma"] = LOGIT_TO_PROBIT / H.slope.clip(lower=0.05)
     ab_i = interp_belief(bgrid, H.sigma) if model == "calibrated" else None
-    s_typ = STAKES[1][1]
+    s_typ = stakes[1][1]
     for col, (h, k) in {"m_early2": (1, 2), "m_early1": (1, 1), "m_mid1": (7, 1), "m_late1": (17, 1)}.items():
         p = dv(h, k) / (s_typ + dv(h, k))
         H[col] = np.where(H.slope.notna(), perceived_margin(p, H.sigma, model, ab_i), np.nan)
@@ -212,17 +219,17 @@ def build_data(label: str) -> dict:
     # ---- the dugout guidance, worded from the token values (whichever way they point)
     t1 = tv[tv.tokens == 1].sort_values("half_inning")
     above = t1[t1.token_value >= SAVANT_PRICE]
-    typ = STAKES[1][1]
+    typ = stakes[1][1]
     p_at = lambda h, k, st: dv(h, k) / (st + dv(h, k))  # noqa: E731
     sharp = sens[(sens.belief == model) & (sens.token1_first_pitch >= SAVANT_PRICE)]
     guide = {
         "never_above": bool(above.empty), "always_above": bool(len(above) == len(t1)),
         "cross_inning": int(t1[t1.token_value < SAVANT_PRICE].inning.iloc[0]) if 0 < len(above) < len(t1) else None,
         "p_early2": p_at(1, 2, typ), "p_early1": p_at(1, 1, typ), "p_static_typ": SAVANT_PRICE / (SAVANT_PRICE + typ),
-        "p_big_early2": p_at(1, 2, STAKES[2][1]), "p_late1": p_at(17, 1, typ),
+        "p_big_early2": p_at(1, 2, stakes[2][1]), "p_late1": p_at(17, 1, typ),
         "in_early2": float(perceived_margin(p_at(1, 2, typ), sigma_league, model, ab_league)),
         "in_early1": float(perceived_margin(p_at(1, 1, typ), sigma_league, model, ab_league)),
-        "sharp_sigma": float(sharp.sigma.max()) if len(sharp) else None,
+        "stake_big": stakes[2][1], "late_any_eye": bool((sens[sens.belief == model].token1_start_9th < SAVANT_PRICE).all()), "sharp_sigma": float(sharp.sigma.max()) if len(sharp) else None,
         "sharp_tok1": float(sharp.loc[sharp.sigma.idxmax(), "token1_first_pitch"]) if len(sharp) else None,
     }
     cal = sens[sens.belief == model].sort_values("token1_first_pitch")
@@ -267,7 +274,7 @@ def build_data(label: str) -> dict:
         "x_cut": round(float(refh.judgment_z.median()), 3),
         "y_cut": round(float(H[H.pa >= 150].chase_rate.quantile(0.6)), 4),
     }
-    order = ["static", "dynamic", "observed", "oracle"]
+    order = ["static", "flat_price", "dynamic", "observed", "oracle"]
     bars = sorted([{"rule": r["rule"], "runs": round(float(r["runs_per_team_162"]), 1),
                     "chal": round(float(r["challenges_per_team_game"]), 2),
                     "ot": None if pd.isna(r["overturn_rate"]) else round(float(r["overturn_rate"]), 3)}
@@ -291,7 +298,7 @@ def build_data(label: str) -> dict:
             "belief": belief, "r_chase": float(np.corrcoef(refh.judgment_z, refh.chase_rate)[0, 1]), "n_r_chase": int(len(refh)),
         },
         "guide": guide, "seeds": seed_rows, "sens": sens_rows, "first": first,
-        "dugout": dugout, "stakes": [n for n, _ in STAKES], "teams": teams, "hitters": hitters, "label_counts": counts,
+        "dugout": dugout, "stakes": [n for n, _ in stakes], "teams": teams, "hitters": hitters, "label_counts": counts,
         "sim": sim_rows, "eyes": eyes_rows, "rel": rel_rows, "yoy": yoy_row,
     }
 
@@ -414,7 +421,7 @@ a{color:var(--accent)}
 <section id="first">
   <div class="part">Part one · for the dugout</div>
   <h2>What to do first</h2>
-  <p>Before any model: where the umpire's misses went unchallenged in @@SEASON@@, counted straight from the feeds with the true location of every pitch. These numbers need no belief about anyone's eyes. "Runs left" prices every unchallenged miss at its stake, an upper bound since no one can see every miss, but the same yardstick for every team.</p>
+  <p>Before any model: where the umpire's misses went unchallenged in @@SEASON@@, counted straight from the feeds with the true location of every pitch. These numbers need no belief about anyone's eyes. "Runs left" prices every unchallenged miss at its stake, an upper bound since no one can see every miss, but the same yardstick for every team. For scale, the simulated dynamic rule in part two earns @@DYN_OBS@@ runs per team-season more than teams did, hitters and catchers combined; it uses simulated league-average eyes, so that is not a like-for-like comparison.</p>
   <ol class="rules">
     <li><span><b>Challenge more.</b> Batters challenged @@B_CHAL@@% of the @@B_MISSES@@ true balls called strikes while they held a token, leaving about @@B_RUNS@@ runs per team-season; catchers challenged @@F_CHAL@@% of @@F_MISSES@@ true strikes called balls, leaving @@F_RUNS@@. Every one of those is a call the system would have flipped. Teams ranged from @@T_MIN@@% to @@T_MAX@@% of their hitters' misses challenged (median @@T_MED@@%).</span></li>
     <li><span><b>The high strike is the one to challenge.</b> Umpires call strikes on @@U_ABOVE_01@@% of takes in the first inch above the ABS box, against @@U_SIDE_01@@% off the side and @@U_BELOW_01@@% below it, so a high called strike is the likeliest to be an ABS ball. Hitters challenge only @@B_ABOVE_CHAL@@% of high misses against @@B_BELOW_CHAL@@% of low ones. The box's top sits below the zone umpires call; tell hitters that in those words.</span></li>
@@ -433,7 +440,7 @@ a{color:var(--accent)}
     <div style="display:grid;gap:12px">
       <p>A challenge token is not worth a fixed amount. It is worth what it can still buy over the rest of the game. At first pitch the first token is worth about <b>@@TOK1@@ runs</b> and the second about <b>@@TOK2@@</b>; by the 9th the last token is worth about <b>@@TOK9@@</b>. @@SPEND_VERDICT@@</p>
       <ol class="rules">@@SPEND_RULES@@</ol>
-      <p class="callout">@@SPEND_REVISION@@</p>
+      @@SPEND_REVISION@@
       <p class="src">Source: token_value_@@LABEL@@.csv and token_value_extras_@@LABEL@@.csv (backward induction), stakes_@@LABEL@@.csv, policy_sigma_@@LABEL@@.csv.</p>
     </div>
     <figure class="viz" id="viz-token">
@@ -452,7 +459,7 @@ a{color:var(--accent)}
 
 <section id="cards">
   <h2>Hitter challenge cards</h2>
-  <p>Every called strike a hitter takes with a token in hand is a test of his eyes: the true location is known, and he either challenges or he doesn't. The <b>eyes</b> score is how sharply his challenge rate rises as the pitch moves from inside the zone to outside it, against the league. The <b>criterion</b> is how freely he spends tokens. The margins are how far off the plate a pitch should look <em>to him</em> before he challenges on a typical pitch, early with both tokens, early with the last token, mid-game, and in the 9th.</p>
+  <p>Every called strike a hitter takes with a token in hand is a test of his eyes: the true location is known, and he either challenges or he doesn't. The <b>eyes</b> score is how sharply his challenge rate rises as the pitch moves from inside the zone to outside it, against the league. The <b>criterion</b> is how freely he spends tokens. The margins are how far off the plate a pitch should look <em>to him</em> before he challenges on an average close call, early with both tokens, early with the last token, mid-game, and in the 9th.</p>
   <div class="callout">@@CARD_CALLOUT@@</div>
   <div class="controls">
     <label>Team<select id="team"><option value="">All teams</option>@@TEAM_OPTS@@</select></label>
@@ -463,7 +470,7 @@ a{color:var(--accent)}
   <div class="tablebox"><table id="cards-table"><thead><tr>
     <th>Hitter</th><th>Team</th><th class="num">PA</th><th class="num">Chal</th><th class="num">Won</th><th class="num">Eyes range</th><th class="num">Spends pct</th><th class="num">Chase %</th><th class="num">Chase pct</th><th class="num">Early, 2 tok</th><th class="num">Early, last</th><th class="num">Mid, last</th><th class="num">9th, last</th><th>Sort</th>
   </tr></thead><tbody id="cards-body"></tbody></table></div>
-  <div class="legend"><span><b>Won</b> = call overturned</span><span><b>Eyes range</b> = percentile band of perceptual sharpness among the league's hitters, the posterior mean plus or minus one SD; shown from @@EYES_SHOW_MIN@@ challenges</span><span><b>Spends pct</b> = percentile of willingness to challenge among @@N_CRIT_REF@@ regulars</span><span>Margins in inches off the plate on a typical pitch; &gt;6 means no pitch looks far enough off to be worth it</span></div>
+  <div class="legend"><span><b>Won</b> = call overturned</span><span><b>Eyes range</b> = percentile band of perceptual sharpness among the league's hitters, the posterior mean plus or minus one SD; shown from @@EYES_SHOW_MIN@@ challenges</span><span><b>Spends pct</b> = percentile of willingness to challenge among @@N_CRIT_REF@@ regulars</span><span>Margins in inches off the plate on an average close call; &gt;6 means no pitch looks far enough off to be worth it</span></div>
   <p class="src" id="count"></p>
   <p class="src">Source: judgment_@@LABEL@@.csv, hitter_season_@@LABEL@@.csv, challenges_@@LABEL@@.parquet, token_value_@@LABEL@@.csv, policy_belief_@@LABEL@@.json. Team is the hitter's most frequent batting team. A margin rests on the hitter's eyes slope, which is mostly noise at the volumes one season gives; read it to the nearest inch.</p>
 </section>
@@ -515,7 +522,7 @@ a{color:var(--accent)}
   <figure class="viz" id="viz-bars">
     <div class="viz-head"><div class="viz-title">Runs per team-season by challenge rule</div></div>
     <div class="viz-plot" role="img" aria-label="@@BARS_ARIA@@"></div>
-    <figcaption>The gap to the oracle is the value of perception; the gap between static and dynamic is the value of pricing the token.</figcaption>
+    <figcaption>The gap to the oracle is the value of perception; static to one price is the value of a cheaper token, and one price to dynamic is the value of timing. The one price is chosen on half the games and scored on the other half.</figcaption>
   </figure>
   <div class="tablebox"><table><thead><tr><th>Rule</th><th>Eyes</th><th class="num">Challenges per team-game</th><th class="num">Overturned</th><th class="num">Runs per team-season</th><th class="num">vs static</th><th class="num">vs observed</th></tr></thead><tbody>@@SIM_ROWS@@</tbody></table></div>
   <p class="src">Oracle challenges exactly the umpire's misses, the ceiling with perfect eyes. Observed is what players did on the same pitches. @@SEED_LINE@@ Source: policy_simulation_@@LABEL@@.csv, policy_seeds_@@LABEL@@.csv.</p>
@@ -537,11 +544,11 @@ a{color:var(--accent)}
 <section id="methods">
   <h2>Methods and caveats</h2>
   <dl>
-    <dt>Data</dt><dd>MLB StatsAPI live feeds carry every ABS challenge at the pitch level with the initiating player and outcome (review type MJ). Per-team counts reconcile with the in-game token ledger in all but one game. Statcast CSVs supply run values and bat tracking, joined on every pitch.</dd>
+    <dt>Data</dt><dd>MLB StatsAPI live feeds carry every ABS challenge at the pitch level with the initiating player and outcome (review type MJ). Per-team counts reconcile with the in-game token ledger in all but one game. Statcast CSVs supply results and bat tracking, joined on every pitch.</dd>
     <dt>Zone</dt><dd>The feed's strike-zone bounds are the fixed ABS zone (53.5% and 27% of measured height). Ball location is solved at the plate midpoint from the nine-parameter trajectory; the signed edge distance uses a 2.9-inch ball and reproduces Savant's values exactly. It agrees with the ABS ruling on 99.99% of challenged pitches.</dd>
     <dt>Decision set</dt><dd>Umpire-called strikes the hitter took with a token in hand (counting the extra-innings top-up), from @@W_LO@@ inches inside the edge to @@W_HI@@ outside: @@DEC_N@@ pitches, @@DEC_CHAL@@ challenged. The window is wider on the ball side because every batter challenge lies within @@W_HI@@ inches outside, and those pitches are the only view of the top half of the curve.</dd>
     <dt>Judgment model</dt><dd>Logit of challenge on edge distance with a per-hitter random intercept and slope under a full-covariance prior, fit by two-step empirical Bayes; count, token and leverage shifters and the side of the box the pitch missed on (above, below, side, corner) as fixed effects. Direction-by-distance slopes were tested and left out (chi-square @@LR_SLOPES@@ on 3 df, below the BIC price of @@LR_BIC@@). A hitter's slope and intercept posteriors correlate @@POST_CORR@@ at the median. The slope is unidentified for hitters who rarely challenge.</dd>
-    <dt>Token value</dt><dd>Backward induction over eight decision slots per half-inning for nine innings, with opportunities arriving at the observed rate (@@LAMBDA@@ per team-half-inning: taken pitches within 3 inches of the edge, both sides) and stakes from Statcast run expectancy. Extra innings enter as a continuation value at the last out of the 9th: @@N_EXTRAS@@ of @@GAMES@@ games went to the 10th, each extra inning is followed by another with probability @@RHO@@, and a team at zero gets one token back at the start of every extra inning, as the ledgers show. The simulated rules play the same token rule.</dd>
+    <dt>Token value</dt><dd>Backward induction over eight decision slots per half-inning for nine innings, with opportunities arriving at the observed rate (@@LAMBDA@@ per team-half-inning: taken pitches within 3 inches of the edge, both sides) and calls priced by count, outs and runners from the season's own run distributions (Statcast's per-pitch run value barely changes with runners or outs, so it is not used). Extra innings enter as a continuation value at the last out of the 9th: @@N_EXTRAS@@ of @@GAMES@@ games went to the 10th, each extra inning is followed by another with probability @@RHO@@, and a team at zero gets one token back at the start of every extra inning, as the ledgers show. The simulated rules play the same token rule.</dd>
     <dt>Belief</dt><dd>A challenger perceives the true edge plus Gaussian noise and holds the calibrated posterior P(flip | perceived edge), a logit of the true flip on the perceived edge fit with the same noise draw. The per-hitter margins use the same fit at each hitter's own noise level.</dd>
     <dt>Caveats</dt><dd>One season of ABS. Run units, not win probability, so late close games are undervalued. The simulated rules use league-average Gaussian perception; the observed row is real players, who know more than that model. Under calibrated beliefs the token's value depends on the noise level, which is an upper bound. @@EYES_CAVEAT@@ Year-over-year judgment and outcome share a season.</dd>
     <dt>Update</dt><dd>Rerun <code>scripts/run_pipeline.sh</code> and <code>scripts/11_club_brief.py</code> on the new season. Everything on this page regenerates from the processed tables named under each section.</dd>
@@ -683,7 +690,7 @@ function keyNav(svg, n, getIdx, show, hide){ svg.addEventListener("keydown", e =
 // 4. policy simulation: one series, horizontal bars, value at the tip
 (function(){
   const fig = document.getElementById("viz-bars"), plot = fig.querySelector(".viz-plot"), D = DATA.charts.bars;
-  const names = {static: "Static rule (Savant breakeven)", dynamic: "Dynamic rule (this study)", observed: "Observed behavior", oracle: "Oracle (perfect eyes)"};
+  const names = {static: "Static rule (Savant breakeven)", flat_price: "One price all game", dynamic: "Dynamic rule (this study)", observed: "Observed behavior", oracle: "Oracle (perfect eyes)"};
   responsive(plot, () => {
     const W = Math.max(280, plot.clientWidth), row = 34, m = {t: 8, r: 56, b: 28, l: Math.min(230, Math.max(120, W * 0.32))}, H = m.t + D.length * row + m.b, xMax = Math.ceil(Math.max(...D.map(d => d.runs)) * 1.08 / 20) * 20;
     plot.replaceChildren(); const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, tabindex: 0}, plot);
@@ -712,8 +719,8 @@ def spend_text(data: dict) -> dict:
     pc = lambda v: f"{round(v * 100)}%"  # noqa: E731
     if g["never_above"]:
         verdict = ("Savant's breakeven rule prices every token at 0.20 runs. For a league-average eye that is more than a token "
-                   "is worth at any point in the game, so the rule is too stingy throughout: challenge more readily than it says, "
-                   "early as well as late, and more readily still as the game goes on.")
+                   "is worth at any point in the game, so the rule is too stingy for that eye: challenge more readily than it says, "
+                   "and more readily still as the game goes on." + (" In the 9th this holds at every noise level tested." if g["late_any_eye"] else ""))
     elif g["always_above"]:
         verdict = ("Savant's breakeven rule prices every token at 0.20 runs, less than a token is worth at any point in the game, "
                    "so the rule is too free throughout: challenge less readily than it says.")
@@ -721,10 +728,10 @@ def spend_text(data: dict) -> dict:
         verdict = (f"Savant's breakeven rule prices every token at 0.20 runs, which is too little before the {ordinal(g['cross_inning'])} "
                    "inning and too much after it: be stingier than the rule early and more aggressive late.")
     rules = [
-        f"<b>Early, with both tokens, a {pc(g['p_early2'])} chance the call flips is enough on a typical pitch.</b> With the last token "
+        f"<b>Early, with both tokens, a {pc(g['p_early2'])} chance the call flips is enough on an average close call.</b> With the last token "
         f"early, about {pc(g['p_early1'])}. Savant's price asks for {pc(g['p_static_typ'])}. To an average eye that is a pitch that looks "
         f"about {g['in_early2']:.1f} inches off the plate with two tokens and {g['in_early1']:.1f} with one.",
-        f"<b>Strike three and ball four are the big stakes.</b> On a 3-2 count with runners on a flip is worth half a run, and early with "
+        f"<b>Strike three and ball four are the big stakes.</b> On a 3-2 count with runners on a flip is worth about {g['stake_big']:.1f} runs on average, and early with "
         f"both tokens a {pc(g['p_big_early2'])} chance is enough.",
         f"<b>In the 9th with your last token, about {pc(g['p_late1'])} is enough.</b> An unused token at the final out is worth nothing, "
         "and a team at zero gets one back if the game goes on.",
@@ -740,7 +747,9 @@ def spend_text(data: dict) -> dict:
     revision = ("Revised 2026-10-23. An earlier version of this page valued the first token at "
                 f"{flat['token1_first_pitch']:.2f} runs and said to be stingy early. That came from a belief model in which a challenger "
                 "who felt 90% sure was right about half the time. With beliefs that know how often the umpire is right, the first "
-                f"token is worth {f['token_first_start']:.2f} and the early advice reverses.") if flat else ""
+                f"token is worth {f['token_first_start']:.2f} and the early advice reverses. Revised again in December 2026: calls are now "
+                "priced by runners and outs as well as the count, which moved the first token from 0.15 to 0.17 runs.") if flat and data["season"] == "2026" else ""
+    revision = f'<p class="callout">{revision}</p>' if revision else ""
     return {"verdict": verdict, "rules": "".join(f"<li><span>{r}</span></li>" for r in rules), "revision": revision}
 
 
@@ -811,9 +820,9 @@ def render(data: dict, label: str) -> str:
     sp = spend_text(data)
     seeds_primary = [r for r in data["seeds"] if r["belief"] == B["belief"]]
     obs = next(r for r in data["sim"] if r["rule"] == "observed")
-    sim_name = {"static": "Static (Savant breakeven)", "dynamic": "Dynamic (this study)", "observed": "Observed behaviour",
+    sim_name = {"static": "Static (Savant breakeven)", "flat_price": f"One price all game ({B['flat_price']:.2f})", "dynamic": "Dynamic (this study)", "observed": "Observed behaviour",
                 "oracle": "Oracle (perfect eyes)"}
-    sim_eyes = {"static": "simulated", "dynamic": "simulated", "observed": "real players", "oracle": "perfect"}
+    sim_eyes = {"static": "simulated", "flat_price": "simulated", "dynamic": "simulated", "observed": "real players", "oracle": "perfect"}
     sens = {(r["belief"], round(r["sigma"], 2)): r for r in data["sens"]}
     sigmas = sorted({round(r["sigma"], 2) for r in data["sens"]})
     league_sig = round(f["sigma_league"], 2)
@@ -903,6 +912,7 @@ def render(data: dict, label: str) -> str:
         "@@UMP_RIGHT@@": f"{(1 - B['umpire_wrong_share']) * 100:.0f}",
         "@@BELIEF_A@@": f"{B['a']:.2f}" if B["a"] is not None else "", "@@BELIEF_B@@": f"{B['b']:.2f}" if B["b"] is not None else "",
         "@@OBS_OT@@": f"{obs['overturn_rate']*100:.0f}", "@@OBS_CHAL@@": f"{obs['challenges_per_team_game']:.2f}",
+        "@@DYN_OBS@@": (lambda r: f"{r['minus_observed']:.1f} ± {r['minus_observed_se']:.1f}")(next(r for r in data["sim"] if r["rule"] == "dynamic")),
         "@@OBS_WON@@": f"{int(obs['overturned']):,}",
         "@@N_P06@@": f"{B['n_p_above_0_6']:,}", "@@N_OPP@@": f"{B['n_opportunities']:,}",
         "@@CAL_GAP@@": f"{max(abs(q['mean_p'] - q['flip_rate']) for q in B['calibration_quintiles']) * 100:.1f}",
